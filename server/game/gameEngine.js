@@ -11,6 +11,7 @@ export const STATUS_EFFECTS = {
   SKIP_TURN: 'skip_turn',
   NO_DRAW_NEXT: 'no_draw_next',
   NO_DRUG_NEXT: 'no_drug_next',
+  REDUCE_ACTION_NEXT: 'reduce_action_next',
 };
 
 const MAX_HAND_SIZE = 6;
@@ -210,11 +211,25 @@ function startTurnForCurrentIndex(game) {
       continue;
     }
 
+    const hasReduceAction = currentPlayer.statusEffects.includes(
+      STATUS_EFFECTS.REDUCE_ACTION_NEXT
+    );
+    if (hasReduceAction) {
+      currentPlayer.statusEffects = currentPlayer.statusEffects.filter(
+        (eff) => eff !== STATUS_EFFECTS.REDUCE_ACTION_NEXT
+      );
+    }
+
+    const maxActionsThisTurn = hasReduceAction ? 1 : 2;
     game.phase = GAME_PHASES.ACTION_PHASE;
-    game.actionsLeft = 2;
+    game.turnMaxActions = maxActionsThisTurn;
+    game.actionsLeft = maxActionsThisTurn;
     game.turnNumber += 1;
 
     const activeRestrictions = [];
+    if (hasReduceAction) {
+      activeRestrictions.push('หมดแรง เหลือ 1 Action');
+    }
     if (currentPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
       activeRestrictions.push('ห้ามจั่วไพ่');
     }
@@ -230,6 +245,7 @@ function startTurnForCurrentIndex(game) {
 
   // กรณีพิเศษหากทุกคนติด skip_turn พร้อมกันหมดแล้วถูกล้างครบ ให้คนปัจจุบันเริ่มเล่นปกติ
   game.phase = GAME_PHASES.ACTION_PHASE;
+  game.turnMaxActions = 2;
   game.actionsLeft = 2;
   game.turnNumber += 1;
 }
@@ -383,12 +399,83 @@ export function createGame(roomPlayers, options = {}) {
     };
   });
 
-  // รวมการ์ดโรคที่เหลือเข้ากับการ์ดประเภทอื่นทั้งหมด (DRUG, THERAPY, EPISODE, RELAPSE, MISDIAGNOSIS)
-  const leftoverDisorders = [];
-  for (const bucket of disorderBuckets.values()) {
-    leftoverDisorders.push(...bucket);
+  // =========================================================================
+  // Dynamic Deck Scaling (Game Balance Patch v2) ปรับสัดส่วนกองจั่วตามจำนวนผู้เล่น
+  // =========================================================================
+  const playerCount = sortedRoomPlayers.length;
+  let leftoverDisorders = [];
+
+  if (playerCount <= 3) {
+    // กรณี 2-3 คน: สุ่มตัดการ์ดโรคที่เหลือค้างไว้ก่อนเข้า drawPile ออกครึ่งหนึ่งแบบคละโรค (เหลือ 10-12 ใบ)
+    let totalLeftoverCount = 0;
+    for (const bucket of disorderBuckets.values()) {
+      totalLeftoverCount += bucket.length;
+    }
+    const targetKeepDisorders = Math.ceil(totalLeftoverCount / 2);
+
+    while (leftoverDisorders.length < targetKeepDisorders) {
+      const nonEmptyKeys = shuffleArray(
+        [...disorderBuckets.entries()]
+          .filter(([, bucket]) => bucket.length > 0)
+          .map(([key]) => ({ key }))
+      ).map((item) => item.key);
+
+      if (nonEmptyKeys.length === 0) break;
+
+      for (const key of nonEmptyKeys) {
+        if (leftoverDisorders.length >= targetKeepDisorders) break;
+        const card = disorderBuckets.get(key).pop();
+        if (card) leftoverDisorders.push(card);
+      }
+    }
+  } else {
+    // กรณี 4-8 คน: นำการ์ดโรคที่เหลือทั้งหมดใส่เตรียมเข้ากองจั่ว
+    for (const bucket of disorderBuckets.values()) {
+      leftoverDisorders.push(...bucket);
+    }
+
+    // กรณี 6-8 คน: เพิ่มการ์ดโรคเข้าไปใน drawPile อีกโรคละ 1 ใบ (+8 ใบ)
+    if (playerCount >= 6) {
+      for (const disorder of Object.values(DISORDERS_META)) {
+        leftoverDisorders.push({
+          id: `disorder_${disorder.key}_5`,
+          type: CARD_TYPES.DISORDER,
+          disorderKey: disorder.key,
+          name: disorder.name,
+          nameEn: disorder.nameEn,
+          description: disorder.description,
+          icon: disorder.icon,
+          color: disorder.color,
+          canTherapy: disorder.canTherapy,
+          hasDrug: disorder.hasDrug,
+        });
+      }
+    }
   }
-  const nonDisorderCards = CARDS_DATA.filter((c) => c.type !== CARD_TYPES.DISORDER);
+
+  let nonDisorderCards = CARDS_DATA.filter((c) => c.type !== CARD_TYPES.DISORDER).map(
+    (c) => ({ ...c })
+  );
+
+  if (playerCount <= 3) {
+    // กรณี 2-3 คน: ลดการ์ด RELAPSE ในกองจาก 4 ใบ เหลือ 3 ใบ
+    let relapseKept = 0;
+    nonDisorderCards = nonDisorderCards.filter((c) => {
+      if (c.type !== CARD_TYPES.RELAPSE) return true;
+      relapseKept += 1;
+      return relapseKept <= 3;
+    });
+  } else if (playerCount >= 6) {
+    // กรณี 6-8 คน: เพิ่มการ์ด THERAPY จาก 8 ใบ เป็น 10 ใบ (+2 ใบ)
+    const therapyTemplate = CARDS_DATA.find((c) => c.type === CARD_TYPES.THERAPY);
+    if (therapyTemplate) {
+      nonDisorderCards.push(
+        { ...therapyTemplate, id: 'therapy_9' },
+        { ...therapyTemplate, id: 'therapy_10' }
+      );
+    }
+  }
+
   const drawPile = shuffleArray([...leftoverDisorders, ...nonDisorderCards]);
 
   // แจกไพ่ใส่มือผู้เล่นคนละ 4 ใบ
@@ -412,6 +499,7 @@ export function createGame(roomPlayers, options = {}) {
     phase: GAME_PHASES.ACTION_PHASE,
     turnNumber: 1,
     turnIndex,
+    turnMaxActions: 2,
     actionsLeft: 2,
     players,
     drawPile,
@@ -428,9 +516,15 @@ export function createGame(roomPlayers, options = {}) {
   };
 
   const firstPlayer = game.players[game.turnIndex];
+  const deckTierLabel =
+    playerCount <= 3
+      ? 'โหมด 2–3 คน: ปรับลดโรคค้างกอง & ดื้อยา 3 ใบ'
+      : playerCount >= 6
+        ? 'โหมด 6–8 คน: เสริมการ์ดโรค +8 & บำบัด 10 ใบ'
+        : 'โหมด 4–5 คน: สำรับมาตรฐาน 84 ใบ';
   addActionLog(
     game,
-    `เริ่มการทดลอง! แจกโรคคนละ ${disordersPerPlayer} ใบ และไพ่ในมือ 4 ใบ`,
+    `เริ่มการทดลอง (${deckTierLabel})! แจกโรคคนละ ${disordersPerPlayer} ใบ และไพ่ในมือ 4 ใบ`,
     'system'
   );
   addActionLog(game, `${firstPlayer.name} ได้เริ่มเทิร์นเป็นคนแรก!`, 'turn');
@@ -515,9 +609,9 @@ export function drawCard(game, playerId) {
 }
 
 /**
- * Action: discardAndDraw - ทิ้งไพ่ในมือ 1 ใบ แล้วจั่วใหม่ 1 ใบ (เสีย 1 action)
+ * Action: discardAndDraw - ทิ้งไพ่ในมือ 1 ถึง 2 ใบ แล้วจั่วใหม่เท่าจำนวนที่ทิ้ง (เสีย 1 action)
  */
-export function discardAndDraw(game, playerId, cardId) {
+export function discardAndDraw(game, playerId, cardIdsInput) {
   const check = validateTurnActor(game, playerId);
   if (!check.ok) return check;
   if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
@@ -529,41 +623,93 @@ export function discardAndDraw(game, playerId, cardId) {
     return {
       ok: false,
       code: 'NO_DRAW_EFFECT',
-      message: 'เทิร์นนี้คุณติดสถานะคลั่งผอม (ห้ามจั่วไพ่ใหม่)',
+      message: 'เทิร์นนี้คุณติดสถานะห้ามจั่วไพ่ใหม่',
     };
   }
 
-  const handIdx = player.hand.findIndex((c) => c.id === cardId);
-  if (handIdx === -1) {
-    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดใบนี้ในมือของคุณ' };
+  const requestedIds = Array.isArray(cardIdsInput)
+    ? cardIdsInput.filter(Boolean)
+    : typeof cardIdsInput === 'string' && cardIdsInput
+      ? [cardIdsInput]
+      : [];
+
+  if (requestedIds.length < 1 || requestedIds.length > 2) {
+    return {
+      ok: false,
+      code: 'INVALID_DISCARD_COUNT',
+      message: 'กรุณาเลือกไพ่ในมือ 1 ถึง 2 ใบเพื่อทิ้งแล้วจั่วใหม่',
+    };
   }
 
-  // หากกองจั่วว่างแต่มีกองทิ้งเดิม ให้สับกองทิ้งเดิมก่อน เพื่อไม่ให้จั่วได้ใบที่เพิ่งทิ้งลงไปทันที
-  if (game.drawPile.length === 0 && game.discardPile.length > 0) {
-    game.drawPile = shuffleArray(game.discardPile);
+  const uniqueIds = [...new Set(requestedIds)];
+  if (uniqueIds.length !== requestedIds.length) {
+    return {
+      ok: false,
+      code: 'DUPLICATE_CARD_IDS',
+      message: 'ไม่สามารถเลือกทิ้งไพ่ซ้ำใบเดิมได้',
+    };
+  }
+
+  for (const id of uniqueIds) {
+    if (!player.hand.some((c) => c.id === id)) {
+      return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดที่เลือกในมือของคุณ' };
+    }
+  }
+
+  // หากกองจั่วมีไพ่ไม่พอจำนวนที่จะจั่วใหม่ และมีกองทิ้งเดิมอยู่ ให้สับกองทิ้งเดิมเติมไว้ใต้กองจั่วก่อน
+  // เพื่อไม่ให้ผู้เล่นจั่วได้ไพ่ใบที่เพิ่งทิ้งลงไปในตานั้นทันที
+  if (game.drawPile.length < uniqueIds.length && game.discardPile.length > 0) {
+    const reshuffledOldDiscard = shuffleArray(game.discardPile);
     game.discardPile = [];
-    addActionLog(game, 'กองจั่วหมด! นำกองทิ้งมาสับเป็นกองจั่วใหม่', 'system');
+    game.drawPile = [...reshuffledOldDiscard, ...game.drawPile];
+    addActionLog(game, 'กองจั่วใกล้หมด! นำกองทิ้งมาสับเติมเป็นกองจั่วใหม่', 'system');
   }
 
-  const [discarded] = player.hand.splice(handIdx, 1);
-  game.discardPile.push(discarded);
+  const discardedCards = [];
+  for (const id of uniqueIds) {
+    const idx = player.hand.findIndex((c) => c.id === id);
+    if (idx !== -1) {
+      const [removed] = player.hand.splice(idx, 1);
+      game.discardPile.push(removed);
+      discardedCards.push(removed);
+    }
+  }
 
-  const drawn = drawOneCard(game);
-  if (drawn) {
-    player.hand.push(drawn);
+  const drawnCards = [];
+  for (let i = 0; i < discardedCards.length; i += 1) {
+    const drawn = drawOneCard(game);
+    if (drawn) {
+      player.hand.push(drawn);
+      drawnCards.push(drawn);
+    }
   }
 
   game.actionsLeft -= 1;
-  addActionLog(game, `${player.name} ทิ้งการ์ด${discarded.name} แล้วจั่วใหม่ 1 ใบ`, 'action', {
-    eventCategory: 'DISCARD_DRAW',
-    actorId: player.playerId,
-    actorName: player.name,
-    cardName: discarded.name,
-    impactText: `ทิ้ง "${discarded.name}" แล้วจั่วใหม่ 1 ใบ`,
-  });
+  const discardCount = discardedCards.length;
+  const drawnCount = drawnCards.length;
+  const discardedNames = discardedCards.map((c) => c.name).join(', ');
+
+  addActionLog(
+    game,
+    `🔄 ${player.name} ทิ้งไพ่ ${discardCount} ใบ (${discardedNames}) แล้วจั่วใหม่ ${drawnCount} ใบ`,
+    'action',
+    {
+      eventCategory: 'DISCARD_DRAW',
+      actorId: player.playerId,
+      actorName: player.name,
+      cardName: discardedNames,
+      impactText: `ทิ้งไพ่ ${discardCount} ใบ แล้วจั่วใหม่ ${drawnCount} ใบ`,
+    }
+  );
 
   handlePostActionFlow(game);
-  return { ok: true, discardedCard: discarded, drawnCard: drawn };
+  return {
+    ok: true,
+    discardedCards,
+    drawnCards,
+    discardedCard: discardedCards[0] || null,
+    drawnCard: drawnCards[0] || null,
+  };
 }
 
 /**
@@ -974,6 +1120,27 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
   let impactText = '';
 
   switch (episodeCard.effectKey) {
+    // 1. ซึมเศร้ากำเริบ (Patch v2): ข้ามเทิร์นหน้า + จั่วไพ่ปลอบใจฟรี 1 ใบ
+    case 'skip_turn_draw_1': {
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.SKIP_TURN);
+      }
+      targetPlayer.skipTurnInflictedBy = {
+        playerId: player.playerId,
+        name: player.name,
+      };
+      const consolationCard = drawOneCard(game);
+      if (consolationCard) {
+        targetPlayer.hand.push(consolationCard);
+        effectSummary = `${targetPlayer.name} ต้องข้ามเทิร์นหน้า แต่ได้จั่วไพ่ปลอบใจฟรี 1 ใบ!`;
+        impactText = 'ข้ามเทิร์นหน้า! (ได้จั่วไพ่ปลอบใจฟรี 1 ใบ)';
+      } else {
+        effectSummary = `${targetPlayer.name} ต้องข้ามเทิร์นหน้า! (ไม่มีไพ่เหลือในกองให้จั่วปลอบใจ)`;
+        impactText = 'ข้ามเทิร์นหน้า! (กองจั่วหมด)';
+      }
+      break;
+    }
+
     case 'skip_turn': {
       if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.SKIP_TURN);
@@ -987,6 +1154,7 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
+    // 2. ติดพนันกำเริบ (คงเดิม): สุ่มทิ้งไพ่ในมือ 2 ใบ
     case 'discard_2_random': {
       const count = Math.min(2, targetPlayer.hand.length);
       for (let i = 0; i < count; i += 1) {
@@ -1000,18 +1168,37 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
-    case 'discard_all_drugs': {
-      const drugs = targetPlayer.hand.filter((c) => c.type === CARD_TYPES.DRUG);
-      targetPlayer.hand = targetPlayer.hand.filter((c) => c.type !== CARD_TYPES.DRUG);
-      game.discardPile.push(...drugs);
-      effectSummary = `${targetPlayer.name} ทิ้งการ์ดยาในมือทั้งหมด (${drugs.length} ใบ)!`;
-      impactText =
-        drugs.length > 0
-          ? `ทิ้งการ์ดยาในมือทั้งหมด! (${drugs.length} ใบ)`
-          : 'ทิ้งการ์ดยาในมือทั้งหมด! (ไม่มียาในมือ)';
+    // 3. วิตกกังวลกำเริบ (Patch v2): สุ่มทิ้งยาในมือสูงสุด 2 ใบ (ถ้าไม่มียา สุ่มทิ้งไพ่ 1 ใบแทน)
+    case 'discard_up_to_2_drugs': {
+      const hasAnyDrug = targetPlayer.hand.some((c) => c.type === CARD_TYPES.DRUG);
+      if (hasAnyDrug) {
+        let droppedDrugs = 0;
+        for (let i = 0; i < 2; i += 1) {
+          const drugIndices = targetPlayer.hand
+            .map((c, idx) => (c.type === CARD_TYPES.DRUG ? idx : -1))
+            .filter((idx) => idx !== -1);
+          if (drugIndices.length === 0) break;
+          const pickIdx = drugIndices[Math.floor(Math.random() * drugIndices.length)];
+          const [droppedDrug] = targetPlayer.hand.splice(pickIdx, 1);
+          game.discardPile.push(droppedDrug);
+          droppedDrugs += 1;
+        }
+        effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งการ์ดยาในมือ ${droppedDrugs} ใบ!`;
+        impactText = `โดนสุ่มทิ้งการ์ดยาในมือ ${droppedDrugs} ใบ!`;
+      } else if (targetPlayer.hand.length > 0) {
+        const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
+        const [droppedFallback] = targetPlayer.hand.splice(randIdx, 1);
+        game.discardPile.push(droppedFallback);
+        effectSummary = `${targetPlayer.name} ไม่มียาในมือ จึงถูกสุ่มทิ้งไพ่ 1 ใบแทน!`;
+        impactText = 'ไม่มียาในมือ! โดนสุ่มทิ้งไพ่ 1 ใบแทน!';
+      } else {
+        effectSummary = `${targetPlayer.name} ไม่มีไพ่ในมือให้สุ่มทิ้ง!`;
+        impactText = 'มือว่าง! ไม่มีไพ่ในมือให้สุ่มทิ้ง!';
+      }
       break;
     }
 
+    // 4. หวาดระแวงกำเริบ (คงเดิม): สุ่มขโมยไพ่ในมือ 1 ใบ
     case 'steal_1_random': {
       if (targetPlayer.hand.length > 0) {
         const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
@@ -1026,15 +1213,31 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
-    case 'swap_hands': {
-      const myOldHand = [...player.hand];
-      player.hand = [...targetPlayer.hand];
-      targetPlayer.hand = myOldHand;
-      effectSummary = `สลับไพ่ทั้งมือกับ ${targetPlayer.name}!`;
-      impactText = 'สลับไพ่ทั้งมือ!';
+    // 5. คลุ้มคลั่งกำเริบ (Patch v2): บังคับทิ้งไพ่ทั้งมือ แล้วจั่วใหม่เท่าจำนวนเดิม
+    case 'redraw_hand': {
+      const countToRedraw = targetPlayer.hand.length;
+      if (countToRedraw === 0) {
+        effectSummary = `${targetPlayer.name} ไม่มีไพ่ในมือให้ทิ้งและจั่วใหม่!`;
+        impactText = 'เป้าหมายไม่มีไพ่ในมือ! (0 ใบ)';
+      } else {
+        const dumpedHand = targetPlayer.hand.splice(0, countToRedraw);
+        game.discardPile.push(...dumpedHand);
+
+        let drawnCount = 0;
+        for (let i = 0; i < countToRedraw; i += 1) {
+          const drawn = drawOneCard(game);
+          if (drawn) {
+            targetPlayer.hand.push(drawn);
+            drawnCount += 1;
+          }
+        }
+        effectSummary = `${targetPlayer.name} ถูกบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${drawnCount} ใบ!`;
+        impactText = `แผนพัง! โดนบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${drawnCount} ใบ!`;
+      }
       break;
     }
 
+    // 6. ตัวสั่นกำเริบ (คงเดิม): สุ่มทิ้งไพ่ 1 ใบ + ตาหน้าห้ามกินยา
     case 'drop_1_and_no_drug': {
       let droppedCount = 0;
       if (targetPlayer.hand.length > 0) {
@@ -1054,21 +1257,42 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
-    case 'no_draw_next': {
-      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
-        targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRAW_NEXT);
+    // 7. คลั่งผอมกำเริบ (Patch v2): บังคับทิ้งการ์ดบำบัด 1 ใบ (ถ้าไม่มี สุ่มทิ้งไพ่สูงสุด 2 ใบแทน)
+    case 'discard_therapy_or_2': {
+      const therapyIdx = targetPlayer.hand.findIndex(
+        (c) => c.type === CARD_TYPES.THERAPY
+      );
+      if (therapyIdx !== -1) {
+        const [droppedTherapy] = targetPlayer.hand.splice(therapyIdx, 1);
+        game.discardPile.push(droppedTherapy);
+        effectSummary = `${targetPlayer.name} ถูกบังคับทิ้งการ์ดจิตบำบัด 1 ใบ!`;
+        impactText = 'เสียการ์ดจิตบำบัดในมือ 1 ใบ!';
+      } else {
+        const count = Math.min(2, targetPlayer.hand.length);
+        for (let i = 0; i < count; i += 1) {
+          const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
+          const [dropped] = targetPlayer.hand.splice(randIdx, 1);
+          game.discardPile.push(dropped);
+        }
+        effectSummary =
+          count > 0
+            ? `${targetPlayer.name} ไม่มีการ์ดบำบัด จึงถูกสุ่มทิ้งไพ่ ${count} ใบแทน!`
+            : `${targetPlayer.name} ไม่มีการ์ดบำบัดและไม่มีไพ่ในมือให้ทิ้ง!`;
+        impactText =
+          count > 0
+            ? `ไม่มีการ์ดบำบัด! โดนสุ่มทิ้งไพ่ ${count} ใบแทน!`
+            : 'ไม่มีการ์ดบำบัด และมือว่างเปล่า!';
       }
-      effectSummary = `${targetPlayer.name} ห้ามจั่วไพ่ในเทิร์นหน้า!`;
-      impactText = 'ตาหน้าห้ามจั่วไพ่!';
       break;
     }
 
-    case 'no_drug_next': {
-      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
-        targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
+    // 8. นกเขาไม่ขันกำเริบ (Patch v2): หมดแรง! ตาหน้าเหลือแค่ 1 Action
+    case 'reduce_action_next': {
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.REDUCE_ACTION_NEXT)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.REDUCE_ACTION_NEXT);
       }
-      effectSummary = `${targetPlayer.name} ห้ามกินยาในเทิร์นหน้า!`;
-      impactText = 'ตาหน้าห้ามกินยา!';
+      effectSummary = `${targetPlayer.name} หมดแรง! เทิร์นหน้าเหลือแค่ 1 Action!`;
+      impactText = 'หมดแรง! ตาหน้าเหลือแค่ 1 Action!';
       break;
     }
 
@@ -1603,6 +1827,7 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
     turnIndex: game.turnIndex,
     currentTurnPlayerId: currentTurnPlayer?.playerId || null,
     currentTurnPlayerName: currentTurnPlayer?.name || null,
+    turnMaxActions: game.turnMaxActions || 2,
     actionsLeft: game.actionsLeft,
     maxHandSize: MAX_HAND_SIZE,
     mustDiscardCount:

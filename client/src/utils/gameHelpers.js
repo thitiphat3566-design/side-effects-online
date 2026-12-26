@@ -28,6 +28,12 @@ export const STATUS_EFFECT_META = {
     fullLabel: 'ติดสถานะห้ามใช้การ์ดยาในเทิร์นนี้',
     colorClass: 'bg-[#FF5A5F] border-[#0B0D1A] text-white font-bold',
   },
+  reduce_action_next: {
+    key: 'reduce_action_next',
+    shortLabel: 'เหลือ 1 ACT',
+    fullLabel: '⚠️ หมดแรง! ตาหน้าเหลือ 1 Action',
+    colorClass: 'bg-[#F97316] border-[#0B0D1A] text-white font-bold',
+  },
 };
 
 /**

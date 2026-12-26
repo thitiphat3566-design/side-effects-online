@@ -1,5 +1,5 @@
 /**
- * Side Effects (อาการข้างเคียง) - ข้อมูลการ์ดทั้งหมด 88 ใบ
+ * Side Effects (อาการข้างเคียง) - ข้อมูลการ์ดสำรับมาตรฐาน 84 ใบ (Game Balance Patch v2)
  * โครงสร้างการ์ดทุกใบประกอบด้วย: id, type, name, nameEn, description, icon, color
  * พร้อมฟิลด์เฉพาะของแต่ละประเภท (disorderKey, treats, sideEffects, targetDisorder, effectKey ฯลฯ)
  */
@@ -126,7 +126,7 @@ const DRUG_TEMPLATES = [
     name: 'ยาต้านโรคจิต',
     nameEn: 'Antipsychotic',
     treats: 'paranoia',
-    sideEffects: ['tremors', 'anorexia', 'gambling'],
+    sideEffects: ['tremors', 'anxiety', 'gambling'],
     icon: 'Pill',
   },
   {
@@ -150,7 +150,7 @@ const DRUG_TEMPLATES = [
     name: 'ยาต้านฤทธิ์เสพติด',
     nameEn: 'Opioid Antagonist',
     treats: 'gambling',
-    sideEffects: ['anxiety', 'mania', 'paranoia'],
+    sideEffects: ['anorexia', 'mania', 'paranoia'],
     icon: 'Pill',
   },
 ];
@@ -158,10 +158,10 @@ const DRUG_TEMPLATES = [
 const EPISODE_TEMPLATES = [
   {
     targetDisorder: 'depression',
-    effectKey: 'skip_turn',
+    effectKey: 'skip_turn_draw_1',
     name: 'อาการกำเริบ: ซึมเศร้า',
     nameEn: 'Episode: Depression',
-    description: 'ใช้ใส่ผู้เล่นที่มีโรคซึมเศร้า (ยังไม่รักษา): ผู้เล่นคนนั้นต้องข้ามเทิร์นหน้า',
+    description: 'เพื่อนถูกข้ามเทิร์นหน้า แต่ได้จั่วไพ่ปลอบใจฟรี 1 ใบ',
   },
   {
     targetDisorder: 'gambling',
@@ -172,10 +172,10 @@ const EPISODE_TEMPLATES = [
   },
   {
     targetDisorder: 'anxiety',
-    effectKey: 'discard_all_drugs',
+    effectKey: 'discard_up_to_2_drugs',
     name: 'อาการกำเริบ: วิตกกังวล',
     nameEn: 'Episode: Anxiety',
-    description: 'ใช้ใส่ผู้เล่นที่มีโรควิตกกังวล (ยังไม่รักษา): ผู้เล่นคนนั้นต้องทิ้งการ์ดยาในมือทั้งหมด',
+    description: 'สุ่มทิ้งการ์ดยาในมือเพื่อนสูงสุด 2 ใบ (ถ้าไม่มียา สุ่มทิ้งไพ่ 1 ใบแทน)',
   },
   {
     targetDisorder: 'paranoia',
@@ -186,10 +186,10 @@ const EPISODE_TEMPLATES = [
   },
   {
     targetDisorder: 'mania',
-    effectKey: 'swap_hands',
+    effectKey: 'redraw_hand',
     name: 'อาการกำเริบ: คลุ้มคลั่ง',
     nameEn: 'Episode: Mania',
-    description: 'ใช้ใส่ผู้เล่นที่มีโรคคลุ้มคลั่ง (ยังไม่รักษา): สลับไพ่ทั้งมือกับผู้เล่นที่ฟาดการ์ดใบนี้',
+    description: 'บังคับเพื่อนทิ้งไพ่ทั้งมือ แล้วจั่วใหม่เท่าจำนวนเดิม',
   },
   {
     targetDisorder: 'tremors',
@@ -200,17 +200,17 @@ const EPISODE_TEMPLATES = [
   },
   {
     targetDisorder: 'anorexia',
-    effectKey: 'no_draw_next',
+    effectKey: 'discard_therapy_or_2',
     name: 'อาการกำเริบ: คลั่งผอม',
     nameEn: 'Episode: Anorexia',
-    description: 'ใช้ใส่ผู้เล่นที่มีโรคคลั่งผอม (ยังไม่รักษา): ตาหน้าผู้เล่นคนนั้นห้ามจั่วไพ่',
+    description: 'บังคับทิ้งการ์ดบำบัดในมือเพื่อน 1 ใบ (ถ้าไม่มี สุ่มทิ้งไพ่ 2 ใบแทน)',
   },
   {
     targetDisorder: 'impotence',
-    effectKey: 'no_drug_next',
+    effectKey: 'reduce_action_next',
     name: 'อาการกำเริบ: นกเขาไม่ขัน',
     nameEn: 'Episode: Impotence',
-    description: 'ใช้ใส่ผู้เล่นที่มีโรคนกเขาไม่ขัน (ยังไม่รักษา): ตาหน้าผู้เล่นคนนั้นห้ามกินยา',
+    description: 'หมดแรง! ตาหน้าของเพื่อนจะเหลือแค่ 1 Action',
   },
 ];
 
@@ -287,8 +287,8 @@ function buildCardsData() {
     });
   }
 
-  // 5. RELAPSE (6 ใบ)
-  for (let copy = 1; copy <= 6; copy += 1) {
+  // 5. RELAPSE (4 ใบ - Game Balance Patch v2)
+  for (let copy = 1; copy <= 4; copy += 1) {
     cards.push({
       id: `relapse_${copy}`,
       type: CARD_TYPES.RELAPSE,
@@ -300,8 +300,8 @@ function buildCardsData() {
     });
   }
 
-  // 6. MISDIAGNOSIS (6 ใบ)
-  for (let copy = 1; copy <= 6; copy += 1) {
+  // 6. MISDIAGNOSIS (4 ใบ - Game Balance Patch v2)
+  for (let copy = 1; copy <= 4; copy += 1) {
     cards.push({
       id: `misdiagnosis_${copy}`,
       type: CARD_TYPES.MISDIAGNOSIS,

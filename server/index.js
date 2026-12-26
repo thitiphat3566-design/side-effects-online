@@ -459,7 +459,8 @@ io.on('connection', (socket) => {
   registerGameEvent(
     socket,
     ['game:discardAndDraw', 'discardAndDraw'],
-    ({ game, playerId }, { cardId }) => discardAndDraw(game, playerId, cardId)
+    ({ game, playerId }, { cardIds, cardId }) =>
+      discardAndDraw(game, playerId, cardIds ?? cardId)
   );
 
   registerGameEvent(

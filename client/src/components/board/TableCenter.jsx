@@ -17,6 +17,7 @@ import {
   Trophy,
   Clock,
   ArrowRight,
+  BatteryLow,
 } from 'lucide-react';
 import VintageCard, { VintageCardBack } from '../VintageCard';
 import { STATUS_EFFECT_META } from '../../utils/gameHelpers';
@@ -153,6 +154,8 @@ export default function TableCenter({
     (p) => p.playerId === game.currentTurnPlayerId
   );
   const hasNoDraw = me?.statusEffects?.includes('no_draw_next');
+  const turnMaxActions = game.turnMaxActions || 2;
+  const isReducedActionTurn = turnMaxActions === 1;
 
   const canTapDraw =
     isMyTurn &&
@@ -271,30 +274,53 @@ export default function TableCenter({
             {currentTurnPlayer?.statusEffects?.map((eff) => (
               <span
                 key={eff}
-                className="inline-flex items-center gap-0.5 text-[8.5px] font-extrabold px-1.5 py-[1px] rounded-full bg-[#FF5A5F] border border-[#0B0D1A] text-white shrink-0"
+                className={`inline-flex items-center gap-0.5 text-[8.5px] font-extrabold px-1.5 py-[1px] rounded-full border border-[#0B0D1A] text-white shrink-0 ${
+                  eff === 'reduce_action_next' ? 'bg-[#F97316]' : 'bg-[#FF5A5F]'
+                }`}
               >
-                <Ban className="w-2 h-2" />
+                {eff === 'reduce_action_next' ? (
+                  <BatteryLow className="w-2.5 h-2.5" />
+                ) : (
+                  <Ban className="w-2 h-2" />
+                )}
                 {STATUS_EFFECT_META[eff]?.shortLabel || eff}
               </span>
             ))}
           </div>
 
-          {/* จุดไฟ Action 2 ดวง */}
+          {/* จุดไฟ Action (ปกติ 2/2 ดวง • หากติดสถานะหมดแรงโชว์ชัดว่าเหลือ 1/1 ดวง) */}
           <div className="flex items-center gap-1 shrink-0">
+            {isReducedActionTurn && (
+              <BatteryLow
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isMyTurn ? 'text-[#B91C1C]' : 'text-[#F97316]'
+                }`}
+              />
+            )}
             <span
-              className={`text-[9px] font-extrabold ${
-                isMyTurn ? 'text-[#0B0D1A]' : 'text-[#A5AED6]'
+              className={`text-[9px] font-mono font-extrabold ${
+                isReducedActionTurn
+                  ? isMyTurn
+                    ? 'text-[#7F1D1D]'
+                    : 'text-[#FFB703]'
+                  : isMyTurn
+                    ? 'text-[#0B0D1A]'
+                    : 'text-[#A5AED6]'
               }`}
             >
-              ACT
+              ACT {game.actionsLeft ?? 0}/{turnMaxActions}
             </span>
-            {[1, 2].map((pip) => {
+            {Array.from({ length: turnMaxActions }, (_, i) => i + 1).map((pip) => {
               const active = (game.actionsLeft || 0) >= pip;
               return (
                 <div
                   key={pip}
                   className={`w-4 h-2.5 rounded-full border-[1.5px] border-[#0B0D1A] transition-all ${
-                    active ? 'bg-[#FFB703]' : 'bg-[#131629]/60 opacity-45'
+                    active
+                      ? isReducedActionTurn
+                        ? 'bg-[#F97316]'
+                        : 'bg-[#FFB703]'
+                      : 'bg-[#131629]/60 opacity-45'
                   }`}
                 />
               );

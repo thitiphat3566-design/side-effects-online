@@ -52,10 +52,10 @@ export default function HeaderBanner({
           type="button"
           onClick={onOpenCards}
           className="h-8 px-2.5 rounded-xl text-xs font-extrabold bg-[#252B4D] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none text-white inline-flex items-center gap-1 transition-all"
-          title="ดูข้อมูลการ์ดทั้งหมด 88 ใบ"
+          title="ดูข้อมูลการ์ดสำรับมาตรฐาน 84 ใบ"
         >
           <BookOpen className="w-3.5 h-3.5 text-[#2EC4B6]" />
-          <span>คลังไพ่ 88 ใบ</span>
+          <span>คลังไพ่ 84 ใบ</span>
         </button>
 
         <div

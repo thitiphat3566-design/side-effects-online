@@ -1,6 +1,6 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, CheckCircle2, X, AlertTriangle } from 'lucide-react';
+import { RefreshCw, CheckCircle2, X, AlertTriangle, BatteryLow } from 'lucide-react';
 import { socket } from '../utils/socket';
 import VintageCard from './VintageCard';
 import OpponentsBar from './board/OpponentsBar';
@@ -8,6 +8,7 @@ import TableCenter from './board/TableCenter';
 import CardActionSheet from './board/CardActionSheet';
 import SideEffectOverlay from './board/SideEffectOverlay';
 import DiscardOverflowModal from './board/DiscardOverflowModal';
+import DiscardAndDrawModal from './board/DiscardAndDrawModal';
 import GameOverModal from './board/GameOverModal';
 import ReactionSystem, { SlySmirkIcon } from './board/ReactionSystem';
 import EffectShowcaseOverlay from './board/EffectShowcaseOverlay';
@@ -87,6 +88,52 @@ export default function GameBoard({
   const inActionPhase = game?.phase === 'ACTION_PHASE';
   const hasActions = (game?.actionsLeft || 0) > 0;
   const hasNoDraw = me?.statusEffects?.includes('no_draw_next');
+  const isMyReducedTurn = isMyTurn && (game?.turnMaxActions || 2) === 1;
+
+  const activeMyDebuffItems = useMemo(() => {
+    const items = [];
+    for (const eff of me?.statusEffects || []) {
+      if (eff === 'reduce_action_next') {
+        items.push({
+          key: eff,
+          isBattery: true,
+          text: '⚠️ หมดแรง! ตาหน้าเหลือ 1 Action',
+        });
+      } else if (eff === 'skip_turn') {
+        items.push({
+          key: eff,
+          isBattery: false,
+          text: 'ติดซึมเศร้า: ตาหน้าโดนข้ามเทิร์น!',
+        });
+      } else if (eff === 'no_drug_next') {
+        items.push({
+          key: eff,
+          isBattery: false,
+          text: isMyTurn ? 'เทิร์นนี้ห้ามกินยา!' : 'ตาหน้าห้ามกินยา!',
+        });
+      } else if (eff === 'no_draw_next') {
+        items.push({
+          key: eff,
+          isBattery: false,
+          text: isMyTurn ? 'เทิร์นนี้ห้ามจั่วไพ่!' : 'ตาหน้าห้ามจั่วไพ่!',
+        });
+      } else {
+        items.push({
+          key: eff,
+          isBattery: false,
+          text: STATUS_EFFECT_META[eff]?.fullLabel || eff,
+        });
+      }
+    }
+    if (isMyReducedTurn) {
+      items.push({
+        key: 'active_reduced_turn',
+        isBattery: true,
+        text: `⚡ หมดแรง! เทิร์นนี้เหลือ ${game?.actionsLeft ?? 0}/1 Action`,
+      });
+    }
+    return items;
+  }, [me?.statusEffects, isMyTurn, isMyReducedTurn, game?.actionsLeft]);
 
   const currentShowcaseEvent = eventQueue[0] || null;
   const isSideEffectWindow = game?.phase === 'SIDE_EFFECT_WINDOW';
@@ -278,8 +325,11 @@ export default function GameBoard({
 
   const handleDrawCard = () => emitGameAction('game:drawCard', {});
 
-  const handleDiscardAndDraw = (cardId) => {
-    emitGameAction('game:discardAndDraw', { cardId }, () => {
+  const handleDiscardAndDraw = (cardIdsOrSingle) => {
+    const cardIds = Array.isArray(cardIdsOrSingle)
+      ? cardIdsOrSingle
+      : [cardIdsOrSingle].filter(Boolean);
+    emitGameAction('game:discardAndDraw', { cardIds }, () => {
       setSelectedHandCardId(null);
       setDiscardDrawMode(false);
     });
@@ -462,32 +512,19 @@ export default function GameBoard({
               </div>
 
               {/* แถบแจ้งเตือนสถานะผิดปกติค้างหน้าจอ (Active Debuff Banner) จนกว่าสถานะจะหายไป */}
-              {me?.statusEffects?.length > 0 ? (
+              {activeMyDebuffItems.length > 0 ? (
                 <motion.div
                   animate={{ opacity: [0.88, 1, 0.88] }}
                   transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
                   className="flex-1 min-w-0 px-2.5 py-0.5 rounded-xl bg-gradient-to-r from-[#FF5A5F] via-[#F97316] to-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] flex items-center gap-1.5 text-white overflow-hidden"
                 >
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  {activeMyDebuffItems.some((item) => item.isBattery) ? (
+                    <BatteryLow className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  )}
                   <span className="text-[10.5px] sm:text-xs font-extrabold truncate">
-                    {me.statusEffects
-                      .map((eff) => {
-                        if (eff === 'skip_turn') {
-                          return 'ติดซึมเศร้า: ตาหน้าโดนข้ามเทิร์น!';
-                        }
-                        if (eff === 'no_drug_next') {
-                          return isMyTurn
-                            ? 'เทิร์นนี้ห้ามกินยา!'
-                            : 'ตาหน้าห้ามกินยา!';
-                        }
-                        if (eff === 'no_draw_next') {
-                          return isMyTurn
-                            ? 'เทิร์นนี้ห้ามจั่วไพ่!'
-                            : 'ตาหน้าห้ามจั่วไพ่!';
-                        }
-                        return STATUS_EFFECT_META[eff]?.fullLabel || eff;
-                      })
-                      .join(' • ')}
+                    {activeMyDebuffItems.map((item) => item.text).join(' • ')}
                   </span>
                 </motion.div>
               ) : (
@@ -561,11 +598,6 @@ export default function GameBoard({
             <div className="flex items-center justify-between gap-2 shrink-0">
               <span className="text-[10.5px] font-extrabold text-[#A5AED6] truncate">
                 ไพ่ในมือ ({myHand.length}/{maxHandSize})
-                {discardDrawMode && (
-                  <strong className="ml-1.5 text-[#FFB703]">
-                    • แตะไพ่ 1 ใบเพื่อทิ้งแล้วจั่วใหม่
-                  </strong>
-                )}
               </span>
               {myHand.length > maxHandSize && (
                 <span className="text-[10px] font-extrabold text-[#FFB703] shrink-0">
@@ -682,13 +714,20 @@ export default function GameBoard({
                 )}
               </button>
 
-              {/* ปุ่มลัด "ทิ้งแล้วจั่ว" */}
+              {/* ปุ่มลัด "ทิ้งแล้วจั่ว" (เลือกทิ้งได้ 1–2 ใบ) */}
               <button
                 type="button"
-                disabled={!isMyTurn || !inActionPhase || !hasActions || hasNoDraw || isSubmitting}
+                disabled={
+                  !isMyTurn ||
+                  !inActionPhase ||
+                  !hasActions ||
+                  hasNoDraw ||
+                  myHand.length === 0 ||
+                  isSubmitting
+                }
                 onClick={() => {
                   unlockAudioEngine();
-                  setDiscardDrawMode((v) => !v);
+                  setDiscardDrawMode(true);
                 }}
                 className={`flex-1 h-full min-h-[42px] px-2 rounded-xl text-xs font-extrabold inline-flex flex-col items-center justify-center leading-tight border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none disabled:opacity-35 disabled:pointer-events-none transition-all ${
                   discardDrawMode
@@ -697,7 +736,7 @@ export default function GameBoard({
                 }`}
               >
                 <RefreshCw className="w-3.5 h-3.5 mb-0.5" />
-                <span>{discardDrawMode ? 'เลือกไพ่...' : 'ทิ้งแล้วจั่ว'}</span>
+                <span>ทิ้งแล้วจั่ว</span>
               </button>
             </div>
 
@@ -730,7 +769,6 @@ export default function GameBoard({
         card={selectedHandCard}
         game={game}
         myPlayerId={myPlayerId}
-        forceDiscardDrawMode={discardDrawMode}
         isSubmitting={isSubmitting}
         onClose={() => setSelectedHandCardId(null)}
         onPlayDrug={handlePlayDrug}
@@ -739,6 +777,15 @@ export default function GameBoard({
         onPlayRelapse={handlePlayRelapse}
         onPlayMisdiagnosis={handlePlayMisdiagnosis}
         onDiscardAndDraw={handleDiscardAndDraw}
+      />
+
+      {/* Modal เลือกไพ่ในมือ 1–2 ใบ เพื่อทิ้งและจั่วใหม่เท่าเดิม (เสีย 1 Action) */}
+      <DiscardAndDrawModal
+        isOpen={discardDrawMode}
+        hand={myHand}
+        isSubmitting={isSubmitting}
+        onCancel={() => setDiscardDrawMode(false)}
+        onConfirmDiscardDraw={handleDiscardAndDraw}
       />
 
       {/* หน้าต่างขยายดูการ์ดโรคของตัวเองแบบเคลื่อนไหว (<AnimatedCardArt />) */}

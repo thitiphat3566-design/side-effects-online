@@ -6,6 +6,7 @@ import {
   Pill,
   Ban,
   SkipForward,
+  BatteryLow,
   X,
   Eye,
   Volume2,
@@ -22,6 +23,7 @@ import { STATUS_EFFECT_META } from '../../utils/gameHelpers';
 
 function StatusIcon({ effectKey }) {
   if (effectKey === 'skip_turn') return <SkipForward className="w-2.5 h-2.5" />;
+  if (effectKey === 'reduce_action_next') return <BatteryLow className="w-3 h-3" />;
   return <Ban className="w-2.5 h-2.5" />;
 }
 
@@ -182,7 +184,7 @@ export default function OpponentsBar({
           <button
             type="button"
             onClick={onOpenCards}
-            title="คลังการ์ด 88 ใบ"
+            title="คลังการ์ด 84 ใบ"
             className="w-8 h-8 rounded-xl bg-[#252B4D] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none text-[#2EC4B6] inline-flex items-center justify-center transition-all"
           >
             <BookOpen className="w-4 h-4" />
@@ -263,6 +265,25 @@ export default function OpponentsBar({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
+              {inspectedOpponent.statusEffects?.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {inspectedOpponent.statusEffects.map((eff) => {
+                    const meta = STATUS_EFFECT_META[eff];
+                    return (
+                      <div
+                        key={eff}
+                        className={`px-2.5 py-1 rounded-xl border-2 border-[#0B0D1A] inline-flex items-center gap-1.5 text-xs ${
+                          meta?.colorClass || 'bg-[#FF5A5F] text-white font-bold'
+                        }`}
+                      >
+                        <StatusIcon effectKey={eff} />
+                        <span>{meta?.fullLabel || eff}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="flex items-center justify-center gap-3 flex-wrap py-1">
                 {inspectedOpponent.disorders.map((d) => (

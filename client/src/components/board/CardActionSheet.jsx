@@ -152,7 +152,7 @@ export default function CardActionSheet({
                     <button
                       type="button"
                       disabled={isSubmitting}
-                      onClick={() => onDiscardAndDraw(card.id)}
+                      onClick={() => onDiscardAndDraw([card.id])}
                       className="w-full py-3 rounded-2xl bg-[#FFB703] text-[#0B0D1A] font-extrabold text-xs sm:text-sm border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] active:translate-y-1 active:shadow-none inline-flex items-center justify-center gap-2 transition-all"
                     >
                       <RefreshCw className="w-4 h-4" />
@@ -486,11 +486,11 @@ export default function CardActionSheet({
                   <button
                     type="button"
                     disabled={isSubmitting}
-                    onClick={() => onDiscardAndDraw(card.id)}
+                    onClick={() => onDiscardAndDraw([card.id])}
                     className="w-full py-2.5 rounded-xl bg-[#252B4D] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none text-[#FFB703] font-extrabold text-xs inline-flex items-center justify-center gap-1.5 transition-all shrink-0"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>ทิ้งไพ่ใบนี้แล้วจั่วใหม่ 1 ใบ (เสีย 1 Action)</span>
+                    <span>ทิ้งใบนี้แล้วจั่วใหม่ 1 ใบ (หรือกดปุ่ม "ทิ้งแล้วจั่ว" เพื่อเลือก 2 ใบ)</span>
                   </button>
                 )}
               </div>

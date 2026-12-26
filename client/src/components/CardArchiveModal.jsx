@@ -70,7 +70,7 @@ export default function CardArchiveModal({ isOpen, onClose }) {
             </div>
             <div>
               <h3 className="text-sm font-extrabold text-white">
-                คลังการ์ดทั้งหมด ({cards.length || 88} ใบ)
+                คลังการ์ดทั้งหมด ({cards.length || 84} ใบ)
               </h3>
               <p className="text-[11px] text-[#A5AED6]">สำรับมาตรฐานภาษาไทยครบทุกหมวด</p>
             </div>
@@ -120,7 +120,7 @@ export default function CardArchiveModal({ isOpen, onClose }) {
           {loading && (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#A5AED6] text-xs font-bold">
               <RefreshCw className="w-6 h-6 animate-spin text-[#2EC4B6]" />
-              <span>กำลังโหลดคลังการ์ด 88 ใบ...</span>
+              <span>กำลังโหลดคลังการ์ด...</span>
             </div>
           )}
 
