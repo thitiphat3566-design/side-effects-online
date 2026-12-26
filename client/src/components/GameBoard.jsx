@@ -1,6 +1,6 @@
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RefreshCw, CheckCircle2, Ban, X } from 'lucide-react';
+import { RefreshCw, CheckCircle2, X, AlertTriangle } from 'lucide-react';
 import { socket } from '../utils/socket';
 import VintageCard from './VintageCard';
 import OpponentsBar from './board/OpponentsBar';
@@ -10,7 +10,7 @@ import SideEffectOverlay from './board/SideEffectOverlay';
 import DiscardOverflowModal from './board/DiscardOverflowModal';
 import GameOverModal from './board/GameOverModal';
 import ReactionSystem, { SlySmirkIcon } from './board/ReactionSystem';
-import DramaticCutIn, { buildDramaticCutIn } from './board/DramaticCutIn';
+import EffectShowcaseOverlay from './board/EffectShowcaseOverlay';
 import { evaluateCardPlayability, STATUS_EFFECT_META } from '../utils/gameHelpers';
 import {
   REACTION_COOLDOWN_MS,
@@ -49,7 +49,7 @@ export default function GameBoard({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(() => getSavedSoundEnabled());
 
-  const [activeCutIn, setActiveCutIn] = useState(null);
+  const [eventQueue, setEventQueue] = useState([]);
   const [redFlashActive, setRedFlashActive] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
   const [slammedDisorderId, setSlammedDisorderId] = useState(null);
@@ -58,6 +58,8 @@ export default function GameBoard({
   const boardContainerRef = useRef(null);
   const myDisordersRowRef = useRef(null);
   const prevGameSnapshotRef = useRef(null);
+  const seenEventIdsRef = useRef(new Set());
+  const playedShowcaseEventIdRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
 
   useEffect(() => {
@@ -86,7 +88,48 @@ export default function GameBoard({
   const hasActions = (game?.actionsLeft || 0) > 0;
   const hasNoDraw = me?.statusEffects?.includes('no_draw_next');
 
-  // ตรวจจับการเล่นการ์ดเพื่อเด้งฉาก Cut-in (~1.2 วินาที), เสียงสังเคราะห์, จอสั่น และสั่นมือถือ (Web Vibration API)
+  const currentShowcaseEvent = eventQueue[0] || null;
+  const isSideEffectWindow = game?.phase === 'SIDE_EFFECT_WINDOW';
+
+  const handleDismissShowcaseEvent = useCallback((dismissedId) => {
+    setEventQueue((prevQueue) => {
+      if (prevQueue.length === 0) return prevQueue;
+      if (dismissedId && prevQueue[0]?.id !== dismissedId) return prevQueue;
+      return prevQueue.slice(1);
+    });
+  }, []);
+
+  // เล่นเสียง จอสั่น และสั่นมือถือให้ตรงจังหวะที่เหตุการณ์หัวคิวเด้งขึ้นมาบนหน้าจอจริง
+  useEffect(() => {
+    if (!currentShowcaseEvent || isSideEffectWindow) return undefined;
+    if (playedShowcaseEventIdRef.current === currentShowcaseEvent.id) {
+      return undefined;
+    }
+
+    playedShowcaseEventIdRef.current = currentShowcaseEvent.id;
+    const soundOn = soundEnabledRef.current;
+    const timers = [];
+
+    if (currentShowcaseEvent.type === 'THERAPY') {
+      playTherapySparkleSfx(soundOn);
+    } else {
+      playHeavyImpactSfx(soundOn);
+      setIsShaking(true);
+      setRedFlashActive(true);
+      timers.push(setTimeout(() => setIsShaking(false), 380));
+      timers.push(setTimeout(() => setRedFlashActive(false), 520));
+
+      if (currentShowcaseEvent.targetId === myPlayerId) {
+        triggerHaptic([55, 35, 90]);
+      }
+    }
+
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [currentShowcaseEvent, isSideEffectWindow, myPlayerId]);
+
+  // ตรวจจับ Structured Events ใหม่จาก Server เข้าคิว Event Queue + จัดการเสียงกินยา/จั่วไพ่
   useEffect(() => {
     if (!game) {
       prevGameSnapshotRef.current = null;
@@ -94,30 +137,45 @@ export default function GameBoard({
     }
 
     const prev = prevGameSnapshotRef.current;
-    const latestLog =
-      game.actionLog && game.actionLog.length > 0
-        ? game.actionLog[game.actionLog.length - 1]
-        : null;
-    const prevLatestLog =
-      prev?.actionLog && prev.actionLog.length > 0
-        ? prev.actionLog[prev.actionLog.length - 1]
-        : null;
+    const incomingEvents = Array.isArray(game.recentEvents)
+      ? game.recentEvents
+      : game.latestEvent
+        ? [game.latestEvent]
+        : [];
 
-    const isFreshMatch =
-      !prev ||
+    // กรณีเพิ่งโหลดเข้าหน้ากระดานครั้งแรก (เช่น รีเฟรชกลางเกม) ให้ข้าม event เก่าที่ผ่านไปเกิน 3 วินาทีแล้ว
+    if (!prev) {
+      const now = Date.now();
+      const freshOnMount = [];
+      for (const ev of incomingEvents) {
+        if (!ev?.id) continue;
+        seenEventIdsRef.current.add(ev.id);
+        if (now - (ev.timestamp || 0) <= 3000) {
+          freshOnMount.push(ev);
+        }
+      }
+      if (freshOnMount.length > 0) {
+        setEventQueue((q) => [...q, ...freshOnMount]);
+      }
+      prevGameSnapshotRef.current = game;
+      return undefined;
+    }
+
+    const isRestartedMatch =
       (game.startedAt && prev.startedAt && game.startedAt !== prev.startedAt) ||
       (game.turnNumber === 1 &&
         prev.turnNumber > 1 &&
         (game.actionLog?.length || 0) <= 2);
 
-    if (isFreshMatch) {
+    if (isRestartedMatch) {
       setSelectedHandCardId(null);
       setDiscardDrawMode(false);
       setManualEndTurnDiscardOpen(false);
+      seenEventIdsRef.current = new Set();
+      playedShowcaseEventIdRef.current = null;
+      setEventQueue([]);
       prevGameSnapshotRef.current = game;
-      if (prev) {
-        playCardDrawSfx(soundEnabledRef.current);
-      }
+      playCardDrawSfx(soundEnabledRef.current);
       return undefined;
     }
 
@@ -126,38 +184,29 @@ export default function GameBoard({
     const prevMe = prev.players?.find((p) => p.playerId === myPlayerId);
     const currMe = game.players?.find((p) => p.playerId === myPlayerId);
 
-    let playedPrimarySfx = false;
-    if (latestLog && latestLog.id !== prevLatestLog?.id) {
-      // สร้างฉาก Cut-in 1.2 วินาทีสำหรับกินยา / บำบัด / อาการกำเริบ / อาการทรุด / วินิจฉัยผิด / ยัดโรคสำเร็จ
-      const cutInData = buildDramaticCutIn(latestLog, game, prev);
-      if (cutInData) {
-        setActiveCutIn(cutInData);
-        timers.push(setTimeout(() => setActiveCutIn(null), 1200));
-      }
-
-      if (latestLog.type === 'drug') {
-        playDrugChimeSfx(soundOn);
-        playedPrimarySfx = true;
-      } else if (latestLog.type === 'therapy') {
-        playTherapySparkleSfx(soundOn);
-        playedPrimarySfx = true;
-      } else if (latestLog.type === 'attack') {
-        playHeavyImpactSfx(soundOn);
-        playedPrimarySfx = true;
-
-        setIsShaking(true);
-        setRedFlashActive(true);
-        timers.push(setTimeout(() => setIsShaking(false), 380));
-        timers.push(setTimeout(() => setRedFlashActive(false), 450));
-
-        // หากเราเป็นเป้าหมายที่โดนฟาดอาการกำเริบหรือดื้อยา ให้สั่นมือถือเบาๆ
-        if (currMe?.name && latestLog.message.includes(currMe.name)) {
-          triggerHaptic([45, 30, 75]);
-        }
+    // 1. นำเหตุการณ์ใหม่ที่ยังไม่เคยแสดงเข้าต่อท้ายคิว (Event Queue)
+    const newlyArrivedEvents = [];
+    for (const ev of incomingEvents) {
+      if (ev?.id && !seenEventIdsRef.current.has(ev.id)) {
+        seenEventIdsRef.current.add(ev.id);
+        newlyArrivedEvents.push(ev);
       }
     }
+    if (newlyArrivedEvents.length > 0) {
+      setEventQueue((q) => [...q, ...newlyArrivedEvents]);
+    }
 
-    // ตรวจจับกรณีเราโดนเพื่อนยัดโรคใหม่ลงแถว "โรคของฉัน"
+    // 2. กรณีกินยาเข้าช่วง SIDE_EFFECT_WINDOW ทันที (ไม่แสดง Cut-in ทับ แต่เล่นเสียงกินยา)
+    let playedDrugOrCardSfx = false;
+    if (
+      game.phase === 'SIDE_EFFECT_WINDOW' &&
+      prev.phase !== 'SIDE_EFFECT_WINDOW'
+    ) {
+      playDrugChimeSfx(soundOn);
+      playedDrugOrCardSfx = true;
+    }
+
+    // 3. ตรวจจับกรณีเราโดนเพื่อนยัดโรคใหม่ลงแถว "โรคของฉัน"
     if (prevMe && currMe && currMe.disorders.length > prevMe.disorders.length) {
       const prevDisorderIds = new Set(prevMe.disorders.map((d) => d.instanceId));
       const newlyAdded = currMe.disorders.find((d) => !prevDisorderIds.has(d.instanceId));
@@ -167,7 +216,6 @@ export default function GameBoard({
           key: `${newlyAdded.instanceId}_${Date.now()}`,
           text: `+1 โรคใหม่! (${newlyAdded.name})`,
         });
-        triggerHaptic([55, 35, 85]);
 
         requestAnimationFrame(() => {
           if (myDisordersRowRef.current) {
@@ -178,12 +226,13 @@ export default function GameBoard({
           }
         });
 
-        timers.push(setTimeout(() => setSlammedDisorderId(null), 900));
-        timers.push(setTimeout(() => setPlusOneAlert(null), 1200));
+        timers.push(setTimeout(() => setSlammedDisorderId(null), 1200));
+        timers.push(setTimeout(() => setPlusOneAlert(null), 2200));
       }
     }
 
-    if (!playedPrimarySfx) {
+    // 4. เสียงจั่วไพ่ / ทิ้งไพ่ปกติเมื่อไม่มี Cut-in ใหม่
+    if (!playedDrugOrCardSfx && newlyArrivedEvents.length === 0) {
       const prevHandIds = new Set((prev.myHand || []).map((c) => c.id));
       const gainedCardInHand = (game.myHand || []).some((c) => !prevHandIds.has(c.id));
       if (gainedCardInHand) {
@@ -406,26 +455,46 @@ export default function GameBoard({
             </AnimatePresence>
 
             <div className="flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 shrink-0">
                 <span className="text-xs font-extrabold text-white">
                   โรคของฉัน ({me?.disorders?.length || 0})
                 </span>
-                {me?.statusEffects?.map((eff) => (
-                  <span
-                    key={eff}
-                    className={`inline-flex items-center gap-0.5 text-[9px] px-2 py-[1px] rounded-full border ${
-                      STATUS_EFFECT_META[eff]?.colorClass ||
-                      'bg-[#FF5A5F] border-[#0B0D1A] text-white'
-                    }`}
-                  >
-                    <Ban className="w-2.5 h-2.5" />
-                    {STATUS_EFFECT_META[eff]?.shortLabel || eff}
-                  </span>
-                ))}
               </div>
-              <span className="text-[10px] font-semibold text-[#A5AED6] hidden sm:inline">
-                แตะการ์ดโรคเพื่อขยายดูแบบเคลื่อนไหว
-              </span>
+
+              {/* แถบแจ้งเตือนสถานะผิดปกติค้างหน้าจอ (Active Debuff Banner) จนกว่าสถานะจะหายไป */}
+              {me?.statusEffects?.length > 0 ? (
+                <motion.div
+                  animate={{ opacity: [0.88, 1, 0.88] }}
+                  transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+                  className="flex-1 min-w-0 px-2.5 py-0.5 rounded-xl bg-gradient-to-r from-[#FF5A5F] via-[#F97316] to-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] flex items-center gap-1.5 text-white overflow-hidden"
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="text-[10.5px] sm:text-xs font-extrabold truncate">
+                    {me.statusEffects
+                      .map((eff) => {
+                        if (eff === 'skip_turn') {
+                          return 'ติดซึมเศร้า: ตาหน้าโดนข้ามเทิร์น!';
+                        }
+                        if (eff === 'no_drug_next') {
+                          return isMyTurn
+                            ? 'เทิร์นนี้ห้ามกินยา!'
+                            : 'ตาหน้าห้ามกินยา!';
+                        }
+                        if (eff === 'no_draw_next') {
+                          return isMyTurn
+                            ? 'เทิร์นนี้ห้ามจั่วไพ่!'
+                            : 'ตาหน้าห้ามจั่วไพ่!';
+                        }
+                        return STATUS_EFFECT_META[eff]?.fullLabel || eff;
+                      })
+                      .join(' • ')}
+                  </span>
+                </motion.div>
+              ) : (
+                <span className="text-[10px] font-semibold text-[#A5AED6] hidden sm:inline truncate">
+                  แตะการ์ดโรคเพื่อขยายดูแบบเคลื่อนไหว
+                </span>
+              )}
             </div>
 
             <div
@@ -646,8 +715,15 @@ export default function GameBoard({
         </div>
       </motion.div>
 
-      {/* ฉาก Cut-in 1.2 วินาที โชว์การ์ดเคลื่อนไหวกลางจอ */}
-      <DramaticCutIn cutIn={activeCutIn} redFlashActive={redFlashActive} />
+      {/* ระบบคิว Cut-in แนวนอน (4.0s / 3.0s) พร้อม Tap to Dismiss และพักอัตโนมัติช่วง SIDE_EFFECT_WINDOW */}
+      <EffectShowcaseOverlay
+        event={currentShowcaseEvent}
+        queueLength={eventQueue.length}
+        myPlayerId={myPlayerId}
+        isPaused={isSideEffectWindow}
+        redFlashActive={redFlashActive}
+        onDismiss={handleDismissShowcaseEvent}
+      />
 
       {/* Modal 2 คอลัมน์แสดงการ์ดเคลื่อนไหวและเลือกเป้าหมาย */}
       <CardActionSheet

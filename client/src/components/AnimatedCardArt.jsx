@@ -196,8 +196,14 @@ const RAIN_DROPS = [
  * - เมื่อ animated === false: แสดงภาพนิ่งประหยัดพลังงาน ลื่น 60fps บนโต๊ะ/ในมือ
  * - เมื่อ animated === true: ขยับภาพและซ้อนเลเยอร์เอฟเฟกต์ตามเอกลักษณ์ของแต่ละใบ
  */
-export default function AnimatedCardArt({ card, animated = false, children }) {
-  if (!animated || !card) {
+export default function AnimatedCardArt({
+  card,
+  animated = false,
+  isActive = false,
+  children,
+}) {
+  const active = Boolean(animated || isActive);
+  if (!active || !card) {
     return <div className="absolute inset-0 overflow-hidden">{children}</div>;
   }
 

@@ -109,6 +109,7 @@ export default function VintageCard({
   treatedBy = null,
   dimmed = false,
   animated = false,
+  isActive = false,
   onClick,
   className = '',
 }) {
@@ -252,7 +253,7 @@ export default function VintageCard({
       />
 
       {/* 1. ภาพอาร์ตเวิร์กหุ้มด้วย <AnimatedCardArt /> (ภาพนิ่งบนโต๊ะ / เคลื่อนไหวตอนขยายและ Cut-in) */}
-      <AnimatedCardArt card={card} animated={animated}>
+      <AnimatedCardArt card={card} isActive={Boolean(animated || isActive)}>
         {imageSrc && !imgFailed && (
           <img
             src={imageSrc}

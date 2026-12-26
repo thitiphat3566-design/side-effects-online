@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Zap, ShieldCheck, Timer, PartyPopper } from 'lucide-react';
-import VintageCard from '../VintageCard';
+import { Zap, ShieldCheck, Timer, PartyPopper, Pill } from 'lucide-react';
+import VintageCard, { CardArtThumbnail } from '../VintageCard';
 import { DISORDER_NAMES_TH } from '../../utils/gameHelpers';
 import { playHeartbeatPulseSfx } from '../../utils/soundEffects';
 
@@ -77,13 +77,19 @@ export default function SideEffectOverlay({
   const totalOpponents = Math.max(1, (game.players?.length || 2) - 1);
   const passedCount = win.passedPlayerIds?.length || 0;
 
+  const treatedDisorderName =
+    win.targetDisorderName ||
+    DISORDER_NAMES_TH[win.targetDisorderKey || win.drugCard?.treats] ||
+    win.drugCard?.treats ||
+    'ไม่ระบุ';
+
   return (
     <AnimatePresence>
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-[#131629]/82 backdrop-blur-sm flex items-center justify-center p-3 overflow-hidden"
+        className="fixed inset-0 z-50 bg-[#131629]/84 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-3 overflow-hidden"
       >
         {/* ขอบจอนีออนเหลือง-แดงกะพริบสไตล์ปาร์ตี้ */}
         <div
@@ -97,10 +103,10 @@ export default function SideEffectOverlay({
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.92, opacity: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-[660px] max-h-[92dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] overflow-hidden flex flex-col"
+          className="relative z-10 w-full max-w-[680px] max-h-[94dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] overflow-hidden flex flex-col"
         >
           {/* แถบเวลานีออนเหลือง-แดงวิ่งถอยหลัง 10 วินาที */}
-          <div className="w-full h-3.5 bg-[#131629] border-b-[2.5px] border-[#0B0D1A] overflow-hidden p-0.5 shrink-0">
+          <div className="w-full h-3 bg-[#131629] border-b-[2.5px] border-[#0B0D1A] overflow-hidden p-0.5 shrink-0">
             <div
               className={`h-full rounded-full neon-party-bar transition-[width] duration-75 ${
                 isUrgent ? 'animate-pulse brightness-110' : ''
@@ -109,57 +115,49 @@ export default function SideEffectOverlay({
             />
           </div>
 
-          <div className="flex-1 min-h-0 p-3.5 flex flex-row items-center gap-4 overflow-y-auto thin-scroll">
-            {/* ซ้าย: การ์ดเด่นพร้อมแอนิเมชันเคลื่อนไหว (<AnimatedCardArt />) */}
-            <div className="shrink-0 flex flex-col items-center gap-2">
-              <div
-                className={`rounded-3xl ${
-                  activeSlapCard && !isDrugTaker ? 'ring-4 ring-[#FFB703]' : ''
-                }`}
-              >
+          <div className="flex-1 min-h-0 p-3 sm:p-3.5 flex flex-row items-center gap-3.5 sm:gap-4 overflow-y-auto thin-scroll">
+            {/* ซ้าย: โชว์ภาพการ์ดยาที่กิน (พร้อมแอนิเมชัน <AnimatedCardArt />) + ป้ายโรคที่รักษาเสมอ */}
+            <div className="shrink-0 flex flex-col items-center gap-1.5">
+              <div className="rounded-2xl ring-2 ring-[#2EC4B6]">
                 <VintageCard
-                  card={activeSlapCard && !isDrugTaker ? activeSlapCard : win.drugCard}
-                  size="lg"
-                  animated={true}
+                  card={win.drugCard}
+                  size="cutin"
+                  isActive={true}
                 />
               </div>
 
-              {!isDrugTaker && slappableCards.length > 1 && (
-                <div className="flex items-center justify-center gap-1">
-                  {slappableCards.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setSelectedSlapCardId(c.id)}
-                      className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border-2 border-[#0B0D1A] ${
-                        c.id === activeSlapCard?.id
-                          ? 'bg-[#FFB703] text-[#0B0D1A]'
-                          : 'bg-[#131629] text-[#A5AED6]'
-                      }`}
-                    >
-                      โรค{c.name}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="px-2.5 py-1 rounded-xl bg-[#2EC4B6] text-[#0B0D1A] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] inline-flex items-center gap-1 text-[11px] font-extrabold max-w-[155px]">
+                <Pill className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">รักษา: โรค{treatedDisorderName}</span>
+              </div>
             </div>
 
-            {/* ขวา: รายละเอียดปาร์ตี้ + ปุ่มใหญ่เด้งๆ */}
-            <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
-              <div className="flex items-center justify-between gap-2">
+            {/* ขวา: ชื่อคนกินยา + โรคที่รักษา + รายการผลข้างเคียง + ปุ่มยัดโรคทันที */}
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+              <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-[#FFB703] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] flex items-center justify-center shrink-0 -rotate-6">
                     <PartyPopper className="w-5 h-5 text-[#0B0D1A]" />
                   </div>
                   <div className="min-w-0">
                     <div className="text-[10px] font-extrabold uppercase text-[#FFB703]">
-                      จังหวะปาร์ตี้ยัดโรค 10 วิ!
+                      💊 จังหวะผลข้างเคียง 10 วินาที!
                     </div>
                     <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
-                      {isDrugTaker
-                        ? `คุณกิน${win.drugCard?.name}!`
-                        : `${win.drugPlayerName} กิน${win.drugCard?.name}!`}
+                      {isDrugTaker ? (
+                        <>
+                          คุณกิน <span className="text-[#2EC4B6]">{win.drugCard?.name}</span>!
+                        </>
+                      ) : (
+                        <>
+                          <span className="text-[#FFB703]">{win.drugPlayerName}</span> กิน
+                          <span className="text-[#2EC4B6]"> {win.drugCard?.name}</span>!
+                        </>
+                      )}
                     </h3>
+                    <div className="text-[11px] font-bold text-[#D6DCFA] truncate">
+                      แปะรักษา <strong className="text-[#2EC4B6]">โรค{treatedDisorderName}</strong>
+                    </div>
                   </div>
                 </div>
 
@@ -175,24 +173,32 @@ export default function SideEffectOverlay({
                 </div>
               </div>
 
+              {/* กล่องแสดงรายการผลข้างเคียงของยานี้ชัดเจน */}
               <div className="rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] p-2.5 space-y-1.5">
                 <div className="text-[11px] font-semibold text-[#A5AED6]">
-                  ผลข้างเคียงที่ยัดใส่ <strong className="text-white">{win.drugPlayerName}</strong> ได้:
+                  ผลข้างเคียงที่ยัดใส่{' '}
+                  <strong className="text-white">
+                    {isDrugTaker ? 'คุณ' : win.drugPlayerName}
+                  </strong>{' '}
+                  ได้:
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {(win.drugCard?.sideEffects || []).map((seKey) => {
                     const eligible = (win.eligibleDisorderKeys || []).includes(seKey);
+                    const inMyHand = slappableCards.some((c) => c.disorderKey === seKey);
                     return (
                       <span
                         key={seKey}
                         className={`text-xs px-2.5 py-0.5 rounded-full border-2 border-[#0B0D1A] font-extrabold ${
                           eligible
-                            ? 'bg-[#FF5A5F] text-white'
+                            ? inMyHand
+                              ? 'bg-[#FFB703] text-[#0B0D1A] ring-2 ring-[#FF5A5F]'
+                              : 'bg-[#FF5A5F] text-white'
                             : 'bg-[#252B4D] text-[#A5AED6]/60 line-through'
                         }`}
                       >
-                        {DISORDER_NAMES_TH[seKey] || seKey}
-                        {!eligible && ' (มีแล้ว)'}
+                        โรค{DISORDER_NAMES_TH[seKey] || seKey}
+                        {!eligible ? ' (มีแล้ว)' : inMyHand ? ' ★ คุณมี!' : ''}
                       </span>
                     );
                   })}
@@ -200,7 +206,7 @@ export default function SideEffectOverlay({
               </div>
 
               {isDrugTaker ? (
-                <div className="rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] p-3 text-center space-y-1">
+                <div className="rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] p-2.5 text-center space-y-0.5">
                   <p className="text-xs sm:text-sm font-extrabold text-[#2EC4B6]">
                     ภาวนาให้รอด! รอลุ้นว่าเพื่อนจะมีโรคยัดไหม...
                   </p>
@@ -209,31 +215,56 @@ export default function SideEffectOverlay({
                   </p>
                 </div>
               ) : activeSlapCard ? (
-                <div className="space-y-2">
+                <div className="space-y-1.5">
+                  {slappableCards.length > 1 && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10.5px] font-bold text-[#A5AED6]">
+                        เลือกใบที่จะยัด:
+                      </span>
+                      {slappableCards.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedSlapCardId(c.id)}
+                          className={`px-2.5 py-0.5 rounded-xl text-[11px] font-extrabold border-2 border-[#0B0D1A] ${
+                            c.id === activeSlapCard?.id
+                              ? 'bg-[#FFB703] text-[#0B0D1A]'
+                              : 'bg-[#131629] text-[#A5AED6]'
+                          }`}
+                        >
+                          โรค{c.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <motion.button
                     type="button"
-                    animate={!hasPassed ? { scale: [1, 1.03, 1] } : { scale: 1 }}
+                    animate={!hasPassed ? { scale: [1, 1.025, 1] } : { scale: 1 }}
                     transition={{ duration: 0.85, repeat: Infinity, ease: 'easeInOut' }}
                     disabled={isSubmitting || hasPassed}
                     onClick={() => onSlapSideEffect(activeSlapCard.id)}
-                    className="w-full py-3.5 rounded-2xl bg-[#FF5A5F] hover:brightness-105 text-white font-extrabold text-base sm:text-lg border-[3px] border-[#0B0D1A] shadow-[0_6px_0_#0B0D1A] active:translate-y-1.5 active:shadow-[0_1px_0_#0B0D1A] inline-flex items-center justify-center gap-2 disabled:opacity-45 transition-all"
+                    className="w-full py-2.5 sm:py-3 px-3 rounded-2xl bg-[#FF5A5F] hover:brightness-105 text-white font-extrabold text-sm sm:text-base border-[3px] border-[#0B0D1A] shadow-[0_5px_0_#0B0D1A] active:translate-y-1 active:shadow-[0_1px_0_#0B0D1A] inline-flex items-center justify-center gap-2.5 disabled:opacity-45 transition-all"
                   >
-                    <Zap className="w-5 h-5 fill-current text-[#FFB703]" />
-                    <span>ยัดโรค{activeSlapCard.name}เลย!</span>
+                    <div className="w-7 h-9 rounded-lg overflow-hidden border-2 border-[#0B0D1A] bg-[#2D1F3D] shrink-0">
+                      <CardArtThumbnail card={activeSlapCard} />
+                    </div>
+                    <Zap className="w-5 h-5 fill-current text-[#FFB703] shrink-0" />
+                    <span className="truncate">ยัดโรค{activeSlapCard.name}เลย!</span>
                   </motion.button>
 
                   <button
                     type="button"
                     disabled={isSubmitting || hasPassed}
                     onClick={onPassSideEffect}
-                    className="w-full py-2 rounded-xl bg-[#2A3059] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none text-[#A5AED6] hover:text-white text-xs font-extrabold disabled:opacity-50 transition-all"
+                    className="w-full py-1.5 rounded-xl bg-[#2A3059] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none text-[#A5AED6] hover:text-white text-xs font-extrabold disabled:opacity-50 transition-all"
                   >
                     {hasPassed ? 'กดผ่านแล้ว • รอเพื่อนคนอื่น...' : 'ใจดีปล่อยผ่าน'}
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  <div className="px-3 py-2 rounded-xl bg-[#131629] border-2 border-[#0B0D1A] text-xs font-semibold text-[#A5AED6] text-center">
+                <div className="space-y-1.5">
+                  <div className="px-3 py-1.5 rounded-xl bg-[#131629] border-2 border-[#0B0D1A] text-xs font-semibold text-[#A5AED6] text-center">
                     ในมือคุณไม่มีการ์ดโรคที่ตรงกับผลข้างเคียงของยานี้
                   </div>
 
@@ -241,7 +272,7 @@ export default function SideEffectOverlay({
                     type="button"
                     disabled={isSubmitting || hasPassed}
                     onClick={onPassSideEffect}
-                    className={`w-full py-2.5 rounded-xl font-extrabold text-sm inline-flex items-center justify-center gap-2 border-2 border-[#0B0D1A] transition-all ${
+                    className={`w-full py-2 rounded-xl font-extrabold text-sm inline-flex items-center justify-center gap-2 border-2 border-[#0B0D1A] transition-all ${
                       hasPassed
                         ? 'bg-[#131629] text-[#2EC4B6]'
                         : 'bg-[#2EC4B6] text-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] active:translate-y-1 active:shadow-none'

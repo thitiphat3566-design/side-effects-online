@@ -16,6 +16,8 @@ export const STATUS_EFFECTS = {
 const MAX_HAND_SIZE = 6;
 const INITIAL_HAND_SIZE = 4;
 const MAX_ACTION_LOGS = 15;
+const MAX_EFFECT_EVENTS = 15;
+const MAX_EVENT_HISTORY = 80;
 const DEFAULT_SIDE_EFFECT_MS = 10000;
 
 /**
@@ -35,17 +37,67 @@ function stripDisorderInstance(disorderSlot) {
   return { ...cleanCard };
 }
 
-function addActionLog(game, message, type = 'info') {
+function addActionLog(game, message, type = 'info', meta = null) {
   game.logSeq += 1;
-  game.actionLog.push({
+  const entry = {
     id: `log_${game.logSeq}`,
     timestamp: Date.now(),
+    turnNumber: game.turnNumber || 1,
     type,
     message,
-  });
+    ...(meta ? { ...meta } : {}),
+  };
+  game.actionLog.push(entry);
   if (game.actionLog.length > MAX_ACTION_LOGS) {
     game.actionLog = game.actionLog.slice(-MAX_ACTION_LOGS);
   }
+  if (Array.isArray(game.eventHistory)) {
+    game.eventHistory.push(entry);
+    if (game.eventHistory.length > MAX_EVENT_HISTORY) {
+      game.eventHistory = game.eventHistory.slice(-MAX_EVENT_HISTORY);
+    }
+  }
+  return entry;
+}
+
+/**
+ * บันทึกเหตุการณ์สำคัญแบบมีโครงสร้าง (Structured Event Payload) สำหรับระบบคิว Cut-in ฝั่ง Client
+ */
+function recordShowcaseEvent(
+  game,
+  {
+    type,
+    actorId = null,
+    actorName = '',
+    targetId = null,
+    targetName = '',
+    card = null,
+    headline = '',
+    impactText = '',
+  }
+) {
+  game.eventSeq = (game.eventSeq || 0) + 1;
+  const eventObj = {
+    id: `evt_${game.startedAt || 0}_${game.eventSeq}`,
+    timestamp: Date.now(),
+    turnNumber: game.turnNumber || 1,
+    type,
+    actorId,
+    actorName,
+    targetId,
+    targetName,
+    card: card ? { ...card } : null,
+    headline,
+    impactText,
+  };
+  if (!Array.isArray(game.effectEvents)) {
+    game.effectEvents = [];
+  }
+  game.effectEvents.push(eventObj);
+  if (game.effectEvents.length > MAX_EFFECT_EVENTS) {
+    game.effectEvents = game.effectEvents.slice(-MAX_EFFECT_EVENTS);
+  }
+  return eventObj;
 }
 
 function clearSideEffectTimer(game) {
@@ -93,7 +145,14 @@ function checkAndHandleWin(game, player) {
     addActionLog(
       game,
       `🏆 ${player.name} รักษาโรคครบทุกใบแล้ว ชนะเกมทันที!`,
-      'win'
+      'win',
+      {
+        eventCategory: 'WIN',
+        actorId: player.playerId,
+        actorName: player.name,
+        headline: 'ชนะเกม!',
+        impactText: 'รักษาโรคครบทุกใบแล้ว!',
+      }
     );
     return true;
   }
@@ -112,11 +171,40 @@ function startTurnForCurrentIndex(game) {
 
     if (currentPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
       // ล้างสถานะ skip_turn (และสถานะติดค้างของเทิร์นนั้น) แล้วข้ามเทิร์นทันที
+      const inflictor = currentPlayer.skipTurnInflictedBy || null;
       currentPlayer.statusEffects = [];
+      currentPlayer.skipTurnInflictedBy = null;
+
+      const skipCardTemplate =
+        CARDS_DATA.find((c) => c.id === 'episode_depression') ||
+        CARDS_DATA.find((c) => c.disorderKey === 'depression') ||
+        null;
+
+      const skipEvt = recordShowcaseEvent(game, {
+        type: 'SKIP_TURN',
+        actorId: inflictor?.playerId || currentPlayer.playerId,
+        actorName: inflictor?.name || 'พิษซึมเศร้า',
+        targetId: currentPlayer.playerId,
+        targetName: currentPlayer.name,
+        card: skipCardTemplate,
+        headline: 'ซึมเศร้ากำเริบ! อดเล่น!',
+        impactText: 'โดนข้ามเทิร์นนี้ทันที!',
+      });
+
       addActionLog(
         game,
         `⏭️ ${currentPlayer.name} ติดสถานะซึมเศร้า ต้องข้ามเทิร์นนี้!`,
-        'warning'
+        'warning',
+        {
+          eventCategory: 'SKIP_TURN',
+          actorId: skipEvt.actorId,
+          actorName: skipEvt.actorName,
+          targetId: currentPlayer.playerId,
+          targetName: currentPlayer.name,
+          cardName: 'อาการกำเริบ: ซึมเศร้า',
+          headline: skipEvt.headline,
+          impactText: skipEvt.impactText,
+        }
       );
       game.turnIndex = (game.turnIndex + 1) % totalPlayers;
       continue;
@@ -320,6 +408,7 @@ export function createGame(roomPlayers, options = {}) {
   const game = {
     seq: instanceSeq,
     logSeq: 0,
+    eventSeq: 0,
     phase: GAME_PHASES.ACTION_PHASE,
     turnNumber: 1,
     turnIndex,
@@ -333,6 +422,8 @@ export function createGame(roomPlayers, options = {}) {
     onAutoStateChange,
     winner: null,
     actionLog: [],
+    effectEvents: [],
+    eventHistory: [],
     startedAt: Date.now(),
   };
 
@@ -412,7 +503,12 @@ export function drawCard(game, playerId) {
 
   player.hand.push(card);
   game.actionsLeft -= 1;
-  addActionLog(game, `${player.name} จั่วไพ่ 1 ใบ`, 'action');
+  addActionLog(game, `${player.name} จั่วไพ่ 1 ใบ`, 'action', {
+    eventCategory: 'DRAW',
+    actorId: player.playerId,
+    actorName: player.name,
+    impactText: 'จั่วไพ่เข้ามือ 1 ใบ',
+  });
 
   handlePostActionFlow(game);
   return { ok: true, drawnCard: card };
@@ -458,7 +554,13 @@ export function discardAndDraw(game, playerId, cardId) {
   }
 
   game.actionsLeft -= 1;
-  addActionLog(game, `${player.name} ทิ้งการ์ด${discarded.name} แล้วจั่วใหม่ 1 ใบ`, 'action');
+  addActionLog(game, `${player.name} ทิ้งการ์ด${discarded.name} แล้วจั่วใหม่ 1 ใบ`, 'action', {
+    eventCategory: 'DISCARD_DRAW',
+    actorId: player.playerId,
+    actorName: player.name,
+    cardName: discarded.name,
+    impactText: `ทิ้ง "${discarded.name}" แล้วจั่วใหม่ 1 ใบ`,
+  });
 
   handlePostActionFlow(game);
   return { ok: true, discardedCard: discarded, drawnCard: drawn };
@@ -534,6 +636,8 @@ export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
     drugPlayerName: player.name,
     drugCard: { ...drugCard },
     targetDisorderInstanceId: targetDisorder.instanceId,
+    targetDisorderName: targetDisorder.name,
+    targetDisorderKey: targetDisorder.disorderKey,
     startedAt: now,
     endsAt,
     durationMs: game.sideEffectDurationMs,
@@ -543,7 +647,17 @@ export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
   addActionLog(
     game,
     `💊 ${player.name} กิน${drugCard.name} รักษาโรค${targetDisorder.name}!`,
-    'drug'
+    'drug',
+    {
+      eventCategory: 'DRUG',
+      actorId: player.playerId,
+      actorName: player.name,
+      targetId: player.playerId,
+      targetName: player.name,
+      cardName: drugCard.name,
+      headline: `กิน${drugCard.name}!`,
+      impactText: `แปะยารักษาโรค${targetDisorder.name}!`,
+    }
   );
 
   // ตั้งเวลานับถอยหลัง 10 วินาทีบน Server หากครบเวลาให้ปิดช่วง Side Effect อัตโนมัติ
@@ -637,10 +751,31 @@ export function slapSideEffect(game, slapperPlayerId, cardId) {
   };
   drugPlayer.disorders.push(newDisorderSlot);
 
+  const slapEvt = recordShowcaseEvent(game, {
+    type: 'SLAP_SIDE_EFFECT',
+    actorId: slapper.playerId,
+    actorName: slapper.name,
+    targetId: drugPlayer.playerId,
+    targetName: drugPlayer.name,
+    card: stripDisorderInstance(newDisorderSlot),
+    headline: 'โดนยัดผลข้างเคียง!',
+    impactText: `โดนยัดโรค${disorderCard.name} เพิ่ม!`,
+  });
+
   addActionLog(
     game,
     `⚡ ${slapper.name} ยัดโรค${disorderCard.name} ใส่ ${drugPlayer.name}!`,
-    'attack'
+    'attack',
+    {
+      eventCategory: 'SLAP_SIDE_EFFECT',
+      actorId: slapper.playerId,
+      actorName: slapper.name,
+      targetId: drugPlayer.playerId,
+      targetName: drugPlayer.name,
+      cardName: `โรค${disorderCard.name}`,
+      headline: slapEvt.headline,
+      impactText: slapEvt.impactText,
+    }
   );
 
   // ปิดช่วง Side Effect ทันที (1 โรคต่อยา 1 เม็ด)
@@ -742,10 +877,32 @@ export function playTherapy(game, playerId, cardId, targetDisorderInstanceId) {
   game.discardPile.push(stripDisorderInstance(removedDisorder));
 
   game.actionsLeft -= 1;
+
+  const therapyEvt = recordShowcaseEvent(game, {
+    type: 'THERAPY',
+    actorId: player.playerId,
+    actorName: player.name,
+    targetId: player.playerId,
+    targetName: player.name,
+    card: therapyCard,
+    headline: 'จิตบำบัดสำเร็จ!',
+    impactText: `รักษาโรค${removedDisorder.name} หายขาดถาวร!`,
+  });
+
   addActionLog(
     game,
     `💚 ${player.name} ใช้จิตบำบัดรักษาโรค${removedDisorder.name} หายขาดถาวร!`,
-    'therapy'
+    'therapy',
+    {
+      eventCategory: 'THERAPY',
+      actorId: player.playerId,
+      actorName: player.name,
+      targetId: player.playerId,
+      targetName: player.name,
+      cardName: therapyCard.name,
+      headline: therapyEvt.headline,
+      impactText: therapyEvt.impactText,
+    }
   );
 
   // เช็กชนะทันที
@@ -810,14 +967,23 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
   game.discardPile.push(episodeCard);
   game.actionsLeft -= 1;
 
+  const disorderLabel =
+    DISORDERS_META[episodeCard.targetDisorder]?.name || episodeCard.name;
+  const episodeHeadline = `${disorderLabel}กำเริบ!`;
   let effectSummary = '';
+  let impactText = '';
 
   switch (episodeCard.effectKey) {
     case 'skip_turn': {
       if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.SKIP_TURN);
       }
+      targetPlayer.skipTurnInflictedBy = {
+        playerId: player.playerId,
+        name: player.name,
+      };
       effectSummary = `${targetPlayer.name} ต้องข้ามเทิร์นหน้า!`;
+      impactText = 'ข้ามเทิร์นหน้า!';
       break;
     }
 
@@ -829,6 +995,8 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         game.discardPile.push(dropped);
       }
       effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งไพ่ ${count} ใบ!`;
+      impactText =
+        count > 0 ? `โดนสุ่มทิ้งไพ่ ${count} ใบ!` : 'มือว่าง! ไม่มีไพ่ให้สุ่มทิ้ง!';
       break;
     }
 
@@ -837,6 +1005,10 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       targetPlayer.hand = targetPlayer.hand.filter((c) => c.type !== CARD_TYPES.DRUG);
       game.discardPile.push(...drugs);
       effectSummary = `${targetPlayer.name} ทิ้งการ์ดยาในมือทั้งหมด (${drugs.length} ใบ)!`;
+      impactText =
+        drugs.length > 0
+          ? `ทิ้งการ์ดยาในมือทั้งหมด! (${drugs.length} ใบ)`
+          : 'ทิ้งการ์ดยาในมือทั้งหมด! (ไม่มียาในมือ)';
       break;
     }
 
@@ -846,8 +1018,10 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         const [stolen] = targetPlayer.hand.splice(randIdx, 1);
         player.hand.push(stolen);
         effectSummary = `ขโมยไพ่แบบสุ่ม 1 ใบจากมือ ${targetPlayer.name}!`;
+        impactText = 'โดนสุ่มขโมยไพ่ในมือ 1 ใบ!';
       } else {
         effectSummary = `${targetPlayer.name} ไม่มีไพ่ในมือให้ขโมย!`;
+        impactText = 'มือว่าง! ไม่มีไพ่ในมือให้ขโมย!';
       }
       break;
     }
@@ -857,6 +1031,7 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       player.hand = [...targetPlayer.hand];
       targetPlayer.hand = myOldHand;
       effectSummary = `สลับไพ่ทั้งมือกับ ${targetPlayer.name}!`;
+      impactText = 'สลับไพ่ทั้งมือ!';
       break;
     }
 
@@ -872,6 +1047,10 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
       }
       effectSummary = `${targetPlayer.name} เสียไพ่สุ่ม ${droppedCount} ใบ และตาหน้าห้ามกินยา!`;
+      impactText =
+        droppedCount > 0
+          ? 'โดนสุ่มทิ้งไพ่ 1 ใบ + ตาหน้าห้ามกินยา!'
+          : 'ตาหน้าห้ามกินยา! (ไม่มีไพ่ให้สุ่มทิ้ง)';
       break;
     }
 
@@ -880,6 +1059,7 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRAW_NEXT);
       }
       effectSummary = `${targetPlayer.name} ห้ามจั่วไพ่ในเทิร์นหน้า!`;
+      impactText = 'ตาหน้าห้ามจั่วไพ่!';
       break;
     }
 
@@ -888,17 +1068,40 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
       }
       effectSummary = `${targetPlayer.name} ห้ามกินยาในเทิร์นหน้า!`;
+      impactText = 'ตาหน้าห้ามกินยา!';
       break;
     }
 
     default:
       effectSummary = `ส่งผลใส่ ${targetPlayer.name}!`;
+      impactText = 'เกิดอาการกำเริบ!';
   }
+
+  const epEvt = recordShowcaseEvent(game, {
+    type: 'EPISODE',
+    actorId: player.playerId,
+    actorName: player.name,
+    targetId: targetPlayer.playerId,
+    targetName: targetPlayer.name,
+    card: episodeCard,
+    headline: episodeHeadline,
+    impactText,
+  });
 
   addActionLog(
     game,
     `💀 ${player.name} ใช้${episodeCard.name} ใส่ ${targetPlayer.name} — ${effectSummary}`,
-    'attack'
+    'attack',
+    {
+      eventCategory: 'EPISODE',
+      actorId: player.playerId,
+      actorName: player.name,
+      targetId: targetPlayer.playerId,
+      targetName: targetPlayer.name,
+      cardName: episodeCard.name,
+      headline: epEvt.headline,
+      impactText: epEvt.impactText,
+    }
   );
 
   handlePostActionFlow(game);
@@ -958,10 +1161,31 @@ export function playRelapse(game, playerId, cardId, targetPlayerId, targetDisord
   game.discardPile.push(removedDrug);
   game.actionsLeft -= 1;
 
+  const relapseEvt = recordShowcaseEvent(game, {
+    type: 'RELAPSE',
+    actorId: player.playerId,
+    actorName: player.name,
+    targetId: targetPlayer.playerId,
+    targetName: targetPlayer.name,
+    card: relapseCard,
+    headline: 'อาการทรุด! กระชากยาหลุด!',
+    impactText: `ยาหลุด! โรค${targetDisorder.name} กลับมาป่วยใหม่!`,
+  });
+
   addActionLog(
     game,
     `🔄 ${player.name} ใช้อาการทรุด ถอด${removedDrug.name}ออกจากโรค${targetDisorder.name}ของ ${targetPlayer.name}!`,
-    'attack'
+    'attack',
+    {
+      eventCategory: 'RELAPSE',
+      actorId: player.playerId,
+      actorName: player.name,
+      targetId: targetPlayer.playerId,
+      targetName: targetPlayer.name,
+      cardName: relapseCard.name,
+      headline: relapseEvt.headline,
+      impactText: relapseEvt.impactText,
+    }
   );
 
   handlePostActionFlow(game);
@@ -1091,10 +1315,31 @@ export function playMisdiagnosis(
   targetPlayer.disorders[theirIdx] = myDisorder;
   game.actionsLeft -= 1;
 
+  const misEvt = recordShowcaseEvent(game, {
+    type: 'MISDIAGNOSIS',
+    actorId: player.playerId,
+    actorName: player.name,
+    targetId: targetPlayer.playerId,
+    targetName: targetPlayer.name,
+    card: misdiagnosisCard,
+    headline: 'วินิจฉัยผิดพลาด!',
+    impactText: `สลับโรค${myDisorder.name} กับ โรค${theirDisorder.name}!`,
+  });
+
   addActionLog(
     game,
     `🔀 ${player.name} ใช้วินิจฉัยผิดพลาด สลับโรค${myDisorder.name} กับโรค${theirDisorder.name}ของ ${targetPlayer.name}!`,
-    'attack'
+    'attack',
+    {
+      eventCategory: 'MISDIAGNOSIS',
+      actorId: player.playerId,
+      actorName: player.name,
+      targetId: targetPlayer.playerId,
+      targetName: targetPlayer.name,
+      cardName: misdiagnosisCard.name,
+      headline: misEvt.headline,
+      impactText: misEvt.impactText,
+    }
   );
 
   handlePostActionFlow(game);
@@ -1333,6 +1578,9 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
       drugPlayerName: win.drugPlayerName,
       drugCard: win.drugCard,
       targetDisorderInstanceId: win.targetDisorderInstanceId,
+      targetDisorderName:
+        win.targetDisorderName || DISORDERS_META[win.drugCard?.treats]?.name || '',
+      targetDisorderKey: win.targetDisorderKey || win.drugCard?.treats || '',
       startedAt: win.startedAt,
       endsAt: win.endsAt,
       durationMs: win.durationMs,
@@ -1342,6 +1590,10 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
       canSlapCardIds,
     };
   }
+
+  const effectEvents = Array.isArray(game.effectEvents) ? game.effectEvents : [];
+  const latestRawEvent =
+    effectEvents.length > 0 ? effectEvents[effectEvents.length - 1] : null;
 
   return {
     roomCode: roomMeta?.code || null,
@@ -1365,7 +1617,20 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
         : null,
     sideEffectWindow: sideEffectView,
     winner: game.winner,
+    latestEvent: latestRawEvent
+      ? {
+          ...latestRawEvent,
+          card: latestRawEvent.card ? { ...latestRawEvent.card } : null,
+        }
+      : null,
+    recentEvents: effectEvents.map((ev) => ({
+      ...ev,
+      card: ev.card ? { ...ev.card } : null,
+    })),
     actionLog: [...game.actionLog],
+    eventHistory: Array.isArray(game.eventHistory)
+      ? game.eventHistory.map((item) => ({ ...item }))
+      : [...game.actionLog],
     myPlayerId: viewerPlayerId,
     myHand: viewerPlayer ? viewerPlayer.hand.map((c) => ({ ...c })) : [],
     players: game.players.map((gp) => {

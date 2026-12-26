@@ -1,12 +1,142 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ScrollText, ChevronUp, Sparkles, Ban, X } from 'lucide-react';
+import {
+  ScrollText,
+  ChevronUp,
+  Sparkles,
+  Ban,
+  X,
+  Skull,
+  RotateCcw,
+  Shuffle,
+  Zap,
+  SkipForward,
+  Pill,
+  HeartHandshake,
+  Layers,
+  Trophy,
+  Clock,
+  ArrowRight,
+} from 'lucide-react';
 import VintageCard, { VintageCardBack } from '../VintageCard';
 import { STATUS_EFFECT_META } from '../../utils/gameHelpers';
 
+const IMPACTFUL_CATEGORIES = new Set([
+  'EPISODE',
+  'RELAPSE',
+  'MISDIAGNOSIS',
+  'SLAP_SIDE_EFFECT',
+  'SKIP_TURN',
+  'DRUG',
+  'THERAPY',
+  'WIN',
+]);
+
+function getLogCategoryMeta(item) {
+  const cat = item?.eventCategory || '';
+  switch (cat) {
+    case 'EPISODE':
+      return {
+        Icon: Skull,
+        badgeClass: 'bg-[#8338EC] text-white',
+        label: 'อาการกำเริบ',
+      };
+    case 'RELAPSE':
+      return {
+        Icon: RotateCcw,
+        badgeClass: 'bg-[#F97316] text-white',
+        label: 'อาการทรุด',
+      };
+    case 'MISDIAGNOSIS':
+      return {
+        Icon: Shuffle,
+        badgeClass: 'bg-[#A855F7] text-white',
+        label: 'สลับโรค',
+      };
+    case 'SLAP_SIDE_EFFECT':
+      return {
+        Icon: Zap,
+        badgeClass: 'bg-[#FF5A5F] text-white',
+        label: 'ยัดผลข้างเคียง',
+      };
+    case 'SKIP_TURN':
+      return {
+        Icon: SkipForward,
+        badgeClass: 'bg-[#FF5A5F] text-white',
+        label: 'ข้ามเทิร์น',
+      };
+    case 'DRUG':
+      return {
+        Icon: Pill,
+        badgeClass: 'bg-[#2EC4B6] text-[#0B0D1A]',
+        label: 'กินยา',
+      };
+    case 'THERAPY':
+      return {
+        Icon: HeartHandshake,
+        badgeClass: 'bg-[#FFB703] text-[#0B0D1A]',
+        label: 'จิตบำบัด',
+      };
+    case 'DRAW':
+    case 'DISCARD_DRAW':
+      return {
+        Icon: Layers,
+        badgeClass: 'bg-[#38BDF8] text-[#0B0D1A]',
+        label: 'จั่ว/ทิ้งไพ่',
+      };
+    case 'WIN':
+      return {
+        Icon: Trophy,
+        badgeClass: 'bg-[#FFB703] text-[#0B0D1A]',
+        label: 'ชนะเกม',
+      };
+    default: {
+      if (item?.type === 'attack') {
+        return {
+          Icon: Skull,
+          badgeClass: 'bg-[#8338EC] text-white',
+          label: 'โจมตี',
+        };
+      }
+      if (item?.type === 'drug') {
+        return {
+          Icon: Pill,
+          badgeClass: 'bg-[#2EC4B6] text-[#0B0D1A]',
+          label: 'กินยา',
+        };
+      }
+      if (item?.type === 'therapy') {
+        return {
+          Icon: HeartHandshake,
+          badgeClass: 'bg-[#FFB703] text-[#0B0D1A]',
+          label: 'จิตบำบัด',
+        };
+      }
+      return {
+        Icon: Clock,
+        badgeClass: 'bg-[#334155] text-[#CBD5E1]',
+        label: 'ระบบ',
+      };
+    }
+  }
+}
+
+function formatLogTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString('th-TH', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 /**
  * ฝั่งซ้ายของโซนกลาง (~35% ความกว้าง):
- * แสดงป้ายเทิร์น + จุดไฟ Action 2 ดวง, กองจั่ว (/cards/card_back.png ซ้อนเป็นปึก), กองทิ้ง และ Live Log 1-2 บรรทัด
+ * แสดงป้ายเทิร์น + จุดไฟ Action 2 ดวง, กองจั่ว, กองทิ้ง, แถบ Live Log แยกสีชัดเจน และ Modal ประวัติเหตุการณ์ทั้งหมด
  */
 export default function TableCenter({
   game,
@@ -15,6 +145,7 @@ export default function TableCenter({
   onDrawCard,
 }) {
   const [showFullLog, setShowFullLog] = useState(false);
+  const [logFilter, setLogFilter] = useState('ALL'); // 'ALL' | 'EFFECTS'
 
   const isMyTurn = game.currentTurnPlayerId === myPlayerId;
   const me = game.players.find((p) => p.playerId === myPlayerId);
@@ -30,9 +161,91 @@ export default function TableCenter({
     !hasNoDraw &&
     !isSubmitting;
 
-  const recentLogs = (game.actionLog || []).slice(-2).reverse();
+  const fullHistory = useMemo(
+    () =>
+      Array.isArray(game.eventHistory) && game.eventHistory.length > 0
+        ? game.eventHistory
+        : game.actionLog || [],
+    [game.eventHistory, game.actionLog]
+  );
+
+  // เลือกเหตุการณ์เด่นล่าสุดมาโชว์บนแถบ Live Log (ไม่ให้ข้อความ "ถึงเทิร์นของ..." กลบเหตุการณ์โจมตีเมื่อกี้)
+  const featuredLiveLog = useMemo(() => {
+    if (fullHistory.length === 0) return null;
+    const last = fullHistory[fullHistory.length - 1];
+    if (last.type === 'turn' && fullHistory.length >= 2) {
+      const prev = fullHistory[fullHistory.length - 2];
+      if (prev && prev.type !== 'turn' && prev.type !== 'system') {
+        return prev;
+      }
+    }
+    return last;
+  }, [fullHistory]);
+
+  const effectLogsOnly = useMemo(
+    () =>
+      fullHistory.filter(
+        (item) =>
+          IMPACTFUL_CATEGORIES.has(item.eventCategory) ||
+          item.type === 'attack' ||
+          item.type === 'drug' ||
+          item.type === 'therapy' ||
+          item.type === 'win'
+      ),
+    [fullHistory]
+  );
+
+  const displayedModalLogs = useMemo(() => {
+    const base = logFilter === 'EFFECTS' ? effectLogsOnly : fullHistory;
+    return [...base].reverse();
+  }, [logFilter, effectLogsOnly, fullHistory]);
+
   const tiltAngles = [-7, 5, -4, 8, -5, 4];
   const discardTilt = tiltAngles[(game.discardPileCount || 0) % tiltAngles.length];
+
+  const renderCompactFeaturedLog = (log) => {
+    if (!log) {
+      return <span className="text-[10px] text-[#A5AED6] truncate">เริ่มเกมแล้ว!</span>;
+    }
+
+    const hasStructured = Boolean(log.actorName && log.impactText);
+    if (!hasStructured) {
+      return (
+        <span className="text-[10px] font-semibold text-white truncate">
+          {log.message}
+        </span>
+      );
+    }
+
+    const actorIsMe = log.actorId === myPlayerId;
+    const targetIsMe = log.targetId === myPlayerId;
+    const hasDistinctTarget =
+      Boolean(log.targetName) &&
+      (log.targetId !== log.actorId || log.eventCategory === 'SKIP_TURN');
+
+    return (
+      <span className="text-[10px] font-extrabold truncate inline-flex items-center gap-1 min-w-0">
+        <span className="text-[#2EC4B6] shrink-0">
+          {actorIsMe ? 'คุณ' : log.actorName}
+        </span>
+        {hasDistinctTarget && (
+          <>
+            <span className="text-[#A5AED6] shrink-0">➔</span>
+            <span
+              className={`shrink-0 ${
+                targetIsMe
+                  ? 'px-1 rounded bg-[#FF5A5F] text-white'
+                  : 'text-[#FF5A5F]'
+              }`}
+            >
+              {targetIsMe ? 'คุณ!' : log.targetName}
+            </span>
+          </>
+        )}
+        <span className="text-[#FFB703] truncate">{log.impactText}</span>
+      </span>
+    );
+  };
 
   return (
     <>
@@ -170,32 +383,25 @@ export default function TableCenter({
           </div>
         </div>
 
-        {/* แถวล่าง: Live Log 1-2 บรรทัด */}
+        {/* แถวล่าง: Live Log แยกสีคนทำ / คนโดน / ผลลัพธ์ (แตะเพื่อเปิดประวัติทั้งหมด) */}
         <button
           type="button"
           onClick={() => setShowFullLog(true)}
-          className="w-full px-2 py-1 rounded-xl bg-[#131629] border border-[#0B0D1A] flex items-center justify-between gap-1.5 text-left hover:border-[#FFB703]/60 transition shrink-0"
+          title="แตะเพื่อดูประวัติเหตุการณ์ทั้งหมด"
+          className="w-full px-2 py-1 rounded-xl bg-[#131629] border-2 border-[#0B0D1A] hover:border-[#FFB703] flex items-center justify-between gap-1.5 text-left transition shrink-0"
         >
-          <div className="min-w-0 flex-1 space-y-0.5">
-            {recentLogs.length === 0 ? (
-              <div className="text-[10px] text-[#A5AED6] truncate">เริ่มเกมแล้ว!</div>
-            ) : (
-              recentLogs.slice(0, 1).map((log) => (
-                <div
-                  key={log.id}
-                  className="text-[10px] font-semibold text-white truncate flex items-center gap-1"
-                >
-                  <ScrollText className="w-3 h-3 text-[#FFB703] shrink-0" />
-                  <span className="truncate">{log.message}</span>
-                </div>
-              ))
-            )}
+          <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
+            <ScrollText className="w-3.5 h-3.5 text-[#FFB703] shrink-0" />
+            {renderCompactFeaturedLog(featuredLiveLog)}
           </div>
-          <ChevronUp className="w-3 h-3 text-[#FFB703] shrink-0" />
+          <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-[#252B4D] text-[#FFB703] shrink-0">
+            <span>ประวัติ</span>
+            <ChevronUp className="w-2.5 h-2.5" />
+          </span>
         </button>
       </div>
 
-      {/* Modal ดูประวัติ Live Log ย้อนหลัง 15 รายการ */}
+      {/* Modal "ประวัติเหตุการณ์ทั้งหมด" เรียงจากใหม่ไปเก่า พร้อมไอคอนและตัวกรอง */}
       <AnimatePresence>
         {showFullLog && (
           <motion.div
@@ -203,36 +409,168 @@ export default function TableCenter({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowFullLog(false)}
-            className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-[70] bg-black/78 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
           >
             <motion.div
-              initial={{ scale: 0.92, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
+              initial={{ scale: 0.92, opacity: 0, y: 10 }}
+              animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.92, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[480px] max-h-[82dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
+              className="w-full max-w-[560px] max-h-[86dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
             >
-              <div className="px-4 py-2.5 bg-[#252B4D] border-b-2 border-[#0B0D1A] flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#FFB703]">
-                  บันทึกเหตุการณ์ล่าสุด ({game.actionLog?.length || 0}/15)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowFullLog(false)}
-                  className="w-7 h-7 rounded-lg bg-[#FF5A5F] border-2 border-[#0B0D1A] flex items-center justify-center text-white"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto thin-scroll p-3 space-y-1.5">
-                {[...(game.actionLog || [])].reverse().map((item) => (
-                  <div
-                    key={item.id}
-                    className="text-xs font-medium px-3 py-1.5 rounded-xl bg-[#131629] border border-[#0B0D1A] text-white"
+              {/* หัวตาราง + ปุ่มสลับตัวกรอง */}
+              <div className="px-4 py-2.5 bg-[#252B4D] border-b-2 border-[#0B0D1A] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <ScrollText className="w-4 h-4 text-[#FFB703] shrink-0" />
+                  <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                    ประวัติเหตุการณ์ทั้งหมด ({fullHistory.length})
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setLogFilter('ALL')}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border-2 border-[#0B0D1A] transition ${
+                      logFilter === 'ALL'
+                        ? 'bg-[#FFB703] text-[#0B0D1A]'
+                        : 'bg-[#131629] text-[#A5AED6]'
+                    }`}
                   >
-                    {item.message}
+                    ทั้งหมด ({fullHistory.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogFilter('EFFECTS')}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-extrabold border-2 border-[#0B0D1A] transition ${
+                      logFilter === 'EFFECTS'
+                        ? 'bg-[#FF5A5F] text-white'
+                        : 'bg-[#131629] text-[#A5AED6]'
+                    }`}
+                  >
+                    เฉพาะเอฟเฟกต์ ({effectLogsOnly.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowFullLog(false)}
+                    className="w-7 h-7 rounded-xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex items-center justify-center text-white ml-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* รายการประวัติเรียงจากใหม่ไปเก่า */}
+              <div className="flex-1 overflow-y-auto thin-scroll p-3 space-y-2">
+                {displayedModalLogs.length === 0 ? (
+                  <div className="py-8 text-center text-xs font-bold text-[#A5AED6]">
+                    ยังไม่มีประวัติในหมวดนี้
                   </div>
-                ))}
+                ) : (
+                  displayedModalLogs.map((item, idx) => {
+                    const { Icon, badgeClass, label } = getLogCategoryMeta(item);
+                    const hasStructured = Boolean(item.actorName && item.impactText);
+                    const actorIsMe = item.actorId === myPlayerId;
+                    const targetIsMe = item.targetId === myPlayerId;
+                    const hasDistinctTarget =
+                      Boolean(item.targetName) &&
+                      (item.targetId !== item.actorId ||
+                        item.eventCategory === 'SKIP_TURN');
+                    const isLatest = idx === 0;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl p-2.5 border-2 border-[#0B0D1A] flex items-start gap-2.5 ${
+                          targetIsMe &&
+                          item.type === 'attack'
+                            ? 'bg-[#2B1728] ring-1 ring-[#FF5A5F]'
+                            : isLatest
+                              ? 'bg-[#171B34] ring-1 ring-[#FFB703]/60'
+                              : 'bg-[#131629]'
+                        }`}
+                      >
+                        {/* ไอคอนประเภทเหตุการณ์ */}
+                        <div
+                          className={`w-8 h-8 rounded-xl border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] flex items-center justify-center shrink-0 mt-0.5 ${badgeClass}`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+
+                        {/* รายละเอียดแยกสี คนทำ -> คนโดน -> ผลลัพธ์ */}
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.2 rounded-full border border-[#0B0D1A] ${badgeClass}`}
+                              >
+                                {label}
+                              </span>
+                              {item.turnNumber && (
+                                <span className="text-[10px] font-mono font-bold text-[#A5AED6]">
+                                  เทิร์น #{item.turnNumber}
+                                </span>
+                              )}
+                              {isLatest && (
+                                <span className="text-[9.5px] font-extrabold px-1.5 rounded bg-[#FFB703] text-[#0B0D1A]">
+                                  ล่าสุด
+                                </span>
+                              )}
+                            </div>
+
+                            <span className="text-[10px] font-mono text-[#A5AED6]/75">
+                              {formatLogTime(item.timestamp)}
+                            </span>
+                          </div>
+
+                          {hasStructured ? (
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap text-xs font-extrabold">
+                                <span className="text-[#2EC4B6]">
+                                  {actorIsMe
+                                    ? `คุณ (${item.actorName})`
+                                    : item.actorName}
+                                </span>
+
+                                {hasDistinctTarget && (
+                                  <>
+                                    <ArrowRight className="w-3.5 h-3.5 text-[#FFB703] shrink-0" />
+                                    <span
+                                      className={
+                                        targetIsMe
+                                          ? 'px-1.5 py-0.2 rounded-md bg-[#FF5A5F] text-white border border-[#0B0D1A]'
+                                          : 'text-[#FF5A5F]'
+                                      }
+                                    >
+                                      {targetIsMe
+                                        ? `⚠️ คุณ (${item.targetName})`
+                                        : item.targetName}
+                                    </span>
+                                  </>
+                                )}
+
+                                {item.cardName && (
+                                  <span className="text-[11px] font-bold text-[#C5CCF0]">
+                                    • {item.cardName}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="inline-block px-2.5 py-1 rounded-xl bg-[#1E223D] border border-[#0B0D1A] text-xs font-extrabold text-[#FFB703]">
+                                {item.headline ? `${item.headline} — ` : ''}
+                                <span className="text-white">{item.impactText}</span>
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-xs font-semibold text-[#E2E8F0] leading-snug">
+                              {item.message}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </motion.div>
           </motion.div>
