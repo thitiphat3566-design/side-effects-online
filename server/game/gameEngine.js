@@ -1,0 +1,1390 @@
+import { CARDS_DATA, CARD_TYPES, DISORDERS_META } from '../data/cardsData.js';
+
+export const GAME_PHASES = {
+  ACTION_PHASE: 'ACTION_PHASE',
+  SIDE_EFFECT_WINDOW: 'SIDE_EFFECT_WINDOW',
+  DISCARD_LIMIT: 'DISCARD_LIMIT',
+  GAME_OVER: 'GAME_OVER',
+};
+
+export const STATUS_EFFECTS = {
+  SKIP_TURN: 'skip_turn',
+  NO_DRAW_NEXT: 'no_draw_next',
+  NO_DRUG_NEXT: 'no_drug_next',
+};
+
+const MAX_HAND_SIZE = 6;
+const INITIAL_HAND_SIZE = 4;
+const MAX_ACTION_LOGS = 15;
+const DEFAULT_SIDE_EFFECT_MS = 10000;
+
+/**
+ * สับอาร์เรย์แบบ Fisher-Yates (คืนค่าอาร์เรย์ใหม่โดยไม่แก้ต้นฉบับ)
+ */
+function shuffleArray(items) {
+  const arr = items.map((item) => ({ ...item }));
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function stripDisorderInstance(disorderSlot) {
+  const { instanceId, treatedBy, ...cleanCard } = disorderSlot;
+  return { ...cleanCard };
+}
+
+function addActionLog(game, message, type = 'info') {
+  game.logSeq += 1;
+  game.actionLog.push({
+    id: `log_${game.logSeq}`,
+    timestamp: Date.now(),
+    type,
+    message,
+  });
+  if (game.actionLog.length > MAX_ACTION_LOGS) {
+    game.actionLog = game.actionLog.slice(-MAX_ACTION_LOGS);
+  }
+}
+
+function clearSideEffectTimer(game) {
+  if (game?.sideEffectTimer) {
+    clearTimeout(game.sideEffectTimer);
+    game.sideEffectTimer = null;
+  }
+}
+
+export function destroyGame(game) {
+  if (!game) return;
+  clearSideEffectTimer(game);
+}
+
+/**
+ * จั่วไพ่ 1 ใบจาก drawPile หากหมดให้นำ discardPile มาสับเป็น drawPile ใหม่อัตโนมัติ
+ */
+function drawOneCard(game) {
+  if (game.drawPile.length === 0) {
+    if (game.discardPile.length === 0) {
+      return null;
+    }
+    game.drawPile = shuffleArray(game.discardPile);
+    game.discardPile = [];
+    addActionLog(game, 'กองจั่วหมด! นำกองทิ้งมาสับเป็นกองจั่วใหม่', 'system');
+  }
+  return game.drawPile.pop() || null;
+}
+
+/**
+ * เช็กเงื่อนไขชนะ: ผู้เล่นไม่เหลือโรคที่ treatedBy === null เลยแม้แต่ใบเดียว
+ */
+function checkAndHandleWin(game, player) {
+  const hasUntreatedDisorder = player.disorders.some((d) => d.treatedBy === null);
+  if (!hasUntreatedDisorder) {
+    clearSideEffectTimer(game);
+    game.sideEffectWindow = null;
+    game.phase = GAME_PHASES.GAME_OVER;
+    game.actionsLeft = 0;
+    game.winner = {
+      playerId: player.playerId,
+      name: player.name,
+      seatNumber: player.seatNumber,
+    };
+    addActionLog(
+      game,
+      `🏆 ${player.name} รักษาโรคครบทุกใบแล้ว ชนะเกมทันที!`,
+      'win'
+    );
+    return true;
+  }
+  return false;
+}
+
+/**
+ * เริ่มเทิร์นของผู้เล่นตาม turnIndex พร้อมเช็ก statusEffects ก่อนเริ่มเทิร์น
+ * หากติด skip_turn ให้ข้ามเทิร์นทันที ล้างสถานะ และเลื่อนไปยังคนถัดไป
+ */
+function startTurnForCurrentIndex(game) {
+  const totalPlayers = game.players.length;
+
+  for (let attempt = 0; attempt < totalPlayers; attempt += 1) {
+    const currentPlayer = game.players[game.turnIndex];
+
+    if (currentPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
+      // ล้างสถานะ skip_turn (และสถานะติดค้างของเทิร์นนั้น) แล้วข้ามเทิร์นทันที
+      currentPlayer.statusEffects = [];
+      addActionLog(
+        game,
+        `⏭️ ${currentPlayer.name} ติดสถานะซึมเศร้า ต้องข้ามเทิร์นนี้!`,
+        'warning'
+      );
+      game.turnIndex = (game.turnIndex + 1) % totalPlayers;
+      continue;
+    }
+
+    game.phase = GAME_PHASES.ACTION_PHASE;
+    game.actionsLeft = 2;
+    game.turnNumber += 1;
+
+    const activeRestrictions = [];
+    if (currentPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
+      activeRestrictions.push('ห้ามจั่วไพ่');
+    }
+    if (currentPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
+      activeRestrictions.push('ห้ามกินยา');
+    }
+
+    const suffix =
+      activeRestrictions.length > 0 ? ` [ติดสถานะ: ${activeRestrictions.join(', ')}]` : '';
+    addActionLog(game, `ถึงเทิร์นของ ${currentPlayer.name}${suffix}`, 'turn');
+    return;
+  }
+
+  // กรณีพิเศษหากทุกคนติด skip_turn พร้อมกันหมดแล้วถูกล้างครบ ให้คนปัจจุบันเริ่มเล่นปกติ
+  game.phase = GAME_PHASES.ACTION_PHASE;
+  game.actionsLeft = 2;
+  game.turnNumber += 1;
+}
+
+/**
+ * จบเทิร์นของผู้เล่นปัจจุบัน ล้างสถานะห้ามจั่ว/ห้ามกินยาของเทิร์นนี้ และเลื่อนไปยังคนถัดไป
+ */
+function advanceToNextTurn(game) {
+  const finishingPlayer = game.players[game.turnIndex];
+  if (finishingPlayer) {
+    finishingPlayer.statusEffects = finishingPlayer.statusEffects.filter(
+      (effect) =>
+        effect !== STATUS_EFFECTS.NO_DRAW_NEXT && effect !== STATUS_EFFECTS.NO_DRUG_NEXT
+    );
+  }
+
+  game.turnIndex = (game.turnIndex + 1) % game.players.length;
+  startTurnForCurrentIndex(game);
+}
+
+/**
+ * ตรวจสอบหลังจบแต่ละ Action ว่าแอ็กชันหมดหรือยัง และไพ่ในมือเกิน 6 ใบหรือไม่
+ */
+function handlePostActionFlow(game) {
+  if (game.phase === GAME_PHASES.GAME_OVER || game.phase === GAME_PHASES.SIDE_EFFECT_WINDOW) {
+    return;
+  }
+
+  const currentPlayer = game.players[game.turnIndex];
+  if (game.actionsLeft > 0) {
+    game.phase = GAME_PHASES.ACTION_PHASE;
+    return;
+  }
+
+  // เมื่อ actionsLeft === 0 ถ้าไพ่ในมือเกิน 6 ใบ ต้องบังคับเลือกทิ้งก่อนจบเทิร์น
+  if (currentPlayer.hand.length > MAX_HAND_SIZE) {
+    const excess = currentPlayer.hand.length - MAX_HAND_SIZE;
+    game.phase = GAME_PHASES.DISCARD_LIMIT;
+    addActionLog(
+      game,
+      `${currentPlayer.name} มีไพ่ในมือ ${currentPlayer.hand.length} ใบ ต้องเลือกทิ้ง ${excess} ใบก่อนจบเทิร์น`,
+      'warning'
+    );
+    return;
+  }
+
+  advanceToNextTurn(game);
+}
+
+function getCurrentTurnPlayer(game) {
+  return game.players[game.turnIndex] || null;
+}
+
+function findPlayer(game, playerId) {
+  return game.players.find((p) => p.playerId === playerId) || null;
+}
+
+function findDisorderOnPlayer(player, disorderInstanceOrCardId) {
+  if (!player || !disorderInstanceOrCardId) return null;
+  return (
+    player.disorders.find(
+      (d) => d.instanceId === disorderInstanceOrCardId || d.id === disorderInstanceOrCardId
+    ) || null
+  );
+}
+
+function validateTurnActor(game, playerId) {
+  if (!game) {
+    return { ok: false, code: 'GAME_NOT_FOUND', message: 'ไม่พบข้อมูลเกมในห้องนี้' };
+  }
+  if (game.phase === GAME_PHASES.GAME_OVER) {
+    return { ok: false, code: 'GAME_OVER', message: 'เกมจบลงแล้ว' };
+  }
+  if (game.phase === GAME_PHASES.SIDE_EFFECT_WINDOW) {
+    return {
+      ok: false,
+      code: 'IN_SIDE_EFFECT_WINDOW',
+      message: 'กำลังอยู่ในช่วงผลข้างเคียง (10 วินาที) ยังทำแอ็กชันอื่นไม่ได้',
+    };
+  }
+  const currentPlayer = getCurrentTurnPlayer(game);
+  if (!currentPlayer || currentPlayer.playerId !== playerId) {
+    return { ok: false, code: 'NOT_YOUR_TURN', message: 'ยังไม่ถึงเทิร์นของคุณ' };
+  }
+  return { ok: true, player: currentPlayer };
+}
+
+/**
+ * 1. การเริ่มเกม (createGame)
+ * - 2-5 คน แจกโรคไม่ซ้ำกันคนละ 4 ใบ / 6-8 คน แจกคนละ 3 ใบ (treatedBy: null)
+ * - นำโรคที่เหลือไปสับรวมกับการ์ดอื่นเป็น drawPile
+ * - แจกไพ่ขึ้นมือคนละ 4 ใบ และสุ่มผู้เล่นคนแรก
+ */
+export function createGame(roomPlayers, options = {}) {
+  if (!Array.isArray(roomPlayers) || roomPlayers.length < 2 || roomPlayers.length > 8) {
+    throw new Error('จำนวนผู้เล่นต้องอยู่ระหว่าง 2 ถึง 8 คน');
+  }
+
+  const sideEffectDurationMs = Number(options.sideEffectDurationMs) || DEFAULT_SIDE_EFFECT_MS;
+  const onAutoStateChange =
+    typeof options.onAutoStateChange === 'function' ? options.onAutoStateChange : null;
+
+  const sortedRoomPlayers = [...roomPlayers].sort((a, b) => a.seatIndex - b.seatIndex);
+  const disordersPerPlayer = sortedRoomPlayers.length <= 5 ? 4 : 3;
+
+  // แยกการ์ดโรค 32 ใบตาม disorderKey (8 กอง กองละ 4 ใบ) เพื่อแจกโรคไม่ซ้ำกันให้แต่ละคนอย่างยุติธรรม
+  const disorderBuckets = new Map();
+  for (const key of Object.keys(DISORDERS_META)) {
+    const cardsOfType = CARDS_DATA.filter(
+      (c) => c.type === CARD_TYPES.DISORDER && c.disorderKey === key
+    );
+    disorderBuckets.set(key, shuffleArray(cardsOfType));
+  }
+
+  let instanceSeq = 0;
+
+  const players = sortedRoomPlayers.map((rp) => {
+    // สุ่มเลือกโรคที่ไม่ซ้ำกันจำนวน disordersPerPlayer ใบ จากกองที่ยังมีไพ่เหลือ
+    const availableKeys = [...disorderBuckets.entries()]
+      .filter(([, bucket]) => bucket.length > 0)
+      .map(([key]) => key);
+
+    // สับลำดับ key แบบสุ่มก่อนเรียงตามจำนวนคงเหลือเผื่อกรณีผู้เล่น 8 คน
+    for (let i = availableKeys.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [availableKeys[i], availableKeys[j]] = [availableKeys[j], availableKeys[i]];
+    }
+    availableKeys.sort(
+      (a, b) => disorderBuckets.get(b).length - disorderBuckets.get(a).length
+    );
+
+    const chosenKeys = availableKeys.slice(0, disordersPerPlayer);
+    const dealtDisorders = chosenKeys.map((key) => {
+      const card = disorderBuckets.get(key).pop();
+      instanceSeq += 1;
+      return {
+        ...card,
+        instanceId: `disorder_inst_${instanceSeq}`,
+        treatedBy: null,
+      };
+    });
+
+    return {
+      playerId: rp.playerId,
+      name: rp.name,
+      seatIndex: rp.seatIndex,
+      seatNumber: rp.seatIndex + 1,
+      disorders: dealtDisorders,
+      hand: [],
+      statusEffects: [],
+    };
+  });
+
+  // รวมการ์ดโรคที่เหลือเข้ากับการ์ดประเภทอื่นทั้งหมด (DRUG, THERAPY, EPISODE, RELAPSE, MISDIAGNOSIS)
+  const leftoverDisorders = [];
+  for (const bucket of disorderBuckets.values()) {
+    leftoverDisorders.push(...bucket);
+  }
+  const nonDisorderCards = CARDS_DATA.filter((c) => c.type !== CARD_TYPES.DISORDER);
+  const drawPile = shuffleArray([...leftoverDisorders, ...nonDisorderCards]);
+
+  // แจกไพ่ใส่มือผู้เล่นคนละ 4 ใบ
+  for (let round = 0; round < INITIAL_HAND_SIZE; round += 1) {
+    for (const player of players) {
+      const card = drawPile.pop();
+      if (card) player.hand.push(card);
+    }
+  }
+
+  // สุ่มผู้เล่นคนแรก (รองรับ fixedFirstTurnIndex สำหรับการเขียน Unit Test ถ้าระบุ)
+  const turnIndex =
+    typeof options.fixedFirstTurnIndex === 'number'
+      ? options.fixedFirstTurnIndex % players.length
+      : Math.floor(Math.random() * players.length);
+
+  const game = {
+    seq: instanceSeq,
+    logSeq: 0,
+    phase: GAME_PHASES.ACTION_PHASE,
+    turnNumber: 1,
+    turnIndex,
+    actionsLeft: 2,
+    players,
+    drawPile,
+    discardPile: [],
+    sideEffectWindow: null,
+    sideEffectTimer: null,
+    sideEffectDurationMs,
+    onAutoStateChange,
+    winner: null,
+    actionLog: [],
+    startedAt: Date.now(),
+  };
+
+  const firstPlayer = game.players[game.turnIndex];
+  addActionLog(
+    game,
+    `เริ่มการทดลอง! แจกโรคคนละ ${disordersPerPlayer} ใบ และไพ่ในมือ 4 ใบ`,
+    'system'
+  );
+  addActionLog(game, `${firstPlayer.name} ได้เริ่มเทิร์นเป็นคนแรก!`, 'turn');
+
+  return game;
+}
+
+/**
+ * ปิดช่วง SIDE_EFFECT_WINDOW แล้วเช็กเงื่อนไขชนะของคนกินยา และดำเนินการเทิร์นต่อ
+ */
+export function closeSideEffectWindow(game, resolution = { reason: 'CLOSED' }) {
+  if (!game || game.phase !== GAME_PHASES.SIDE_EFFECT_WINDOW || !game.sideEffectWindow) {
+    return { ok: false, code: 'NOT_IN_WINDOW', message: 'ไม่ได้อยู่ในช่วงผลข้างเคียง' };
+  }
+
+  const windowInfo = game.sideEffectWindow;
+  clearSideEffectTimer(game);
+  game.sideEffectWindow = null;
+
+  const drugPlayer = findPlayer(game, windowInfo.drugPlayerId);
+
+  if (resolution.reason === 'TIMEOUT') {
+    addActionLog(
+      game,
+      `⏱️ ครบ 10 วินาที ไม่มีใครยัดผลข้างเคียงใส่ ${drugPlayer?.name || 'ผู้เล่น'}`,
+      'info'
+    );
+  } else if (resolution.reason === 'ALL_PASSED') {
+    addActionLog(
+      game,
+      `เพื่อนทุกคนกดผ่าน! ${drugPlayer?.name || 'ผู้เล่น'} ไม่โดนผลข้างเคียง`,
+      'info'
+    );
+  }
+
+  // เช็กเงื่อนไขชนะของคนกินยาทันทีหลังปิดช่วง Side Effect
+  if (drugPlayer && checkAndHandleWin(game, drugPlayer)) {
+    return { ok: true, won: true };
+  }
+
+  // หากยังไม่ชนะ ให้กลับไปเช็กแอ็กชันคงเหลือของเทิร์นปัจจุบัน
+  game.phase = GAME_PHASES.ACTION_PHASE;
+  handlePostActionFlow(game);
+  return { ok: true, won: false };
+}
+
+/**
+ * Action: drawCard - จั่วไพ่ 1 ใบ (เสีย 1 action)
+ */
+export function drawCard(game, playerId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (player.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
+    return {
+      ok: false,
+      code: 'NO_DRAW_EFFECT',
+      message: 'เทิร์นนี้คุณติดสถานะคลั่งผอม (ห้ามจั่วไพ่)',
+    };
+  }
+
+  const card = drawOneCard(game);
+  if (!card) {
+    return { ok: false, code: 'EMPTY_DECK', message: 'ไม่มีไพ่เหลือในกองจั่วและกองทิ้ง' };
+  }
+
+  player.hand.push(card);
+  game.actionsLeft -= 1;
+  addActionLog(game, `${player.name} จั่วไพ่ 1 ใบ`, 'action');
+
+  handlePostActionFlow(game);
+  return { ok: true, drawnCard: card };
+}
+
+/**
+ * Action: discardAndDraw - ทิ้งไพ่ในมือ 1 ใบ แล้วจั่วใหม่ 1 ใบ (เสีย 1 action)
+ */
+export function discardAndDraw(game, playerId, cardId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (player.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
+    return {
+      ok: false,
+      code: 'NO_DRAW_EFFECT',
+      message: 'เทิร์นนี้คุณติดสถานะคลั่งผอม (ห้ามจั่วไพ่ใหม่)',
+    };
+  }
+
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดใบนี้ในมือของคุณ' };
+  }
+
+  // หากกองจั่วว่างแต่มีกองทิ้งเดิม ให้สับกองทิ้งเดิมก่อน เพื่อไม่ให้จั่วได้ใบที่เพิ่งทิ้งลงไปทันที
+  if (game.drawPile.length === 0 && game.discardPile.length > 0) {
+    game.drawPile = shuffleArray(game.discardPile);
+    game.discardPile = [];
+    addActionLog(game, 'กองจั่วหมด! นำกองทิ้งมาสับเป็นกองจั่วใหม่', 'system');
+  }
+
+  const [discarded] = player.hand.splice(handIdx, 1);
+  game.discardPile.push(discarded);
+
+  const drawn = drawOneCard(game);
+  if (drawn) {
+    player.hand.push(drawn);
+  }
+
+  game.actionsLeft -= 1;
+  addActionLog(game, `${player.name} ทิ้งการ์ด${discarded.name} แล้วจั่วใหม่ 1 ใบ`, 'action');
+
+  handlePostActionFlow(game);
+  return { ok: true, discardedCard: discarded, drawnCard: drawn };
+}
+
+/**
+ * Action: playDrug(cardId, targetDisorderInstanceId)
+ * กินยารักษาโรคของตัวเอง -> แปะยาไว้ใน treatedBy และเปิด SIDE_EFFECT_WINDOW 10 วินาทีทันที
+ */
+export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (player.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
+    return {
+      ok: false,
+      code: 'NO_DRUG_EFFECT',
+      message: 'เทิร์นนี้คุณติดสถานะห้ามกินยา!',
+    };
+  }
+
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดยาใบนี้ในมือของคุณ' };
+  }
+
+  const drugCard = player.hand[handIdx];
+  if (drugCard.type !== CARD_TYPES.DRUG) {
+    return { ok: false, code: 'INVALID_CARD_TYPE', message: 'การ์ดที่เลือกไม่ใช่การ์ดยา' };
+  }
+
+  const targetDisorder = findDisorderOnPlayer(player, targetDisorderInstanceId);
+  if (!targetDisorder) {
+    return {
+      ok: false,
+      code: 'DISORDER_NOT_FOUND',
+      message: 'ไม่พบการ์ดโรคเป้าหมายบนหน้าตักของคุณ',
+    };
+  }
+
+  if (targetDisorder.disorderKey !== drugCard.treats) {
+    return {
+      ok: false,
+      code: 'DRUG_MISMATCH',
+      message: `${drugCard.name} ใช้รักษาโรค${targetDisorder.name}ไม่ได้`,
+    };
+  }
+
+  if (targetDisorder.treatedBy !== null) {
+    return {
+      ok: false,
+      code: 'ALREADY_TREATED',
+      message: 'โรคนี้มียาแปะรักษาอยู่แล้ว',
+    };
+  }
+
+  // ถอดการ์ดยาจากมือมาแปะบนโรค (เก็บ object การ์ดยาไว้ใน treatedBy)
+  player.hand.splice(handIdx, 1);
+  targetDisorder.treatedBy = { ...drugCard };
+  game.actionsLeft -= 1;
+
+  const now = Date.now();
+  const endsAt = now + game.sideEffectDurationMs;
+
+  clearSideEffectTimer(game);
+  game.phase = GAME_PHASES.SIDE_EFFECT_WINDOW;
+  game.sideEffectWindow = {
+    drugPlayerId: player.playerId,
+    drugPlayerName: player.name,
+    drugCard: { ...drugCard },
+    targetDisorderInstanceId: targetDisorder.instanceId,
+    startedAt: now,
+    endsAt,
+    durationMs: game.sideEffectDurationMs,
+    passedPlayerIds: [],
+  };
+
+  addActionLog(
+    game,
+    `💊 ${player.name} กิน${drugCard.name} รักษาโรค${targetDisorder.name}!`,
+    'drug'
+  );
+
+  // ตั้งเวลานับถอยหลัง 10 วินาทีบน Server หากครบเวลาให้ปิดช่วง Side Effect อัตโนมัติ
+  game.sideEffectTimer = setTimeout(() => {
+    const res = closeSideEffectWindow(game, { reason: 'TIMEOUT' });
+    if (res.ok && game.onAutoStateChange) {
+      game.onAutoStateChange(game);
+    }
+  }, game.sideEffectDurationMs);
+
+  if (typeof game.sideEffectTimer.unref === 'function') {
+    game.sideEffectTimer.unref();
+  }
+
+  return { ok: true, endsAt };
+}
+
+/**
+ * Event ในช่วง SIDE_EFFECT_WINDOW: slapSideEffect(cardId)
+ * เพื่อนที่มีการ์ดโรคตรงกับ sideEffects ของยา และคนกินยายังไม่มีโรคนั้นอยู่ตรงหน้า กดยัดโรคได้ทันที
+ */
+export function slapSideEffect(game, slapperPlayerId, cardId) {
+  if (!game || game.phase !== GAME_PHASES.SIDE_EFFECT_WINDOW || !game.sideEffectWindow) {
+    return {
+      ok: false,
+      code: 'WINDOW_CLOSED',
+      message: 'ไม่อยู่ในช่วงยัดผลข้างเคียง หรือมีคนยัดตัดหน้าไปแล้ว!',
+    };
+  }
+
+  const windowInfo = game.sideEffectWindow;
+  if (Date.now() > windowInfo.endsAt) {
+    closeSideEffectWindow(game, { reason: 'TIMEOUT' });
+    return { ok: false, code: 'WINDOW_EXPIRED', message: 'หมดเวลาช่วงผลข้างเคียงแล้ว' };
+  }
+
+  if (slapperPlayerId === windowInfo.drugPlayerId) {
+    return {
+      ok: false,
+      code: 'CANNOT_SLAP_SELF',
+      message: 'ผู้ที่กินยาไม่สามารถยัดผลข้างเคียงใส่ตัวเองได้',
+    };
+  }
+
+  const slapper = findPlayer(game, slapperPlayerId);
+  const drugPlayer = findPlayer(game, windowInfo.drugPlayerId);
+  if (!slapper || !drugPlayer) {
+    return { ok: false, code: 'PLAYER_NOT_FOUND', message: 'ไม่พบข้อมูลผู้เล่นในเกม' };
+  }
+
+  const handIdx = slapper.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดโรคใบนี้ในมือของคุณ' };
+  }
+
+  const disorderCard = slapper.hand[handIdx];
+  if (disorderCard.type !== CARD_TYPES.DISORDER) {
+    return {
+      ok: false,
+      code: 'NOT_A_DISORDER',
+      message: 'สามารถยัดได้เฉพาะการ์ดโรค (DISORDER) เท่านั้น',
+    };
+  }
+
+  if (!windowInfo.drugCard.sideEffects.includes(disorderCard.disorderKey)) {
+    return {
+      ok: false,
+      code: 'INVALID_SIDE_EFFECT',
+      message: `โรค${disorderCard.name} ไม่ใช่ผลข้างเคียงของ${windowInfo.drugCard.name}`,
+    };
+  }
+
+  const alreadyHasDisorder = drugPlayer.disorders.some(
+    (d) => d.disorderKey === disorderCard.disorderKey
+  );
+  if (alreadyHasDisorder) {
+    return {
+      ok: false,
+      code: 'DUPLICATE_DISORDER',
+      message: `${drugPlayer.name} มีโรค${disorderCard.name}อยู่ตรงหน้าแล้ว ยัดซ้ำไม่ได้!`,
+    };
+  }
+
+  // ย้ายการ์ดโรคจากมือคนยัด ไปวางหงายหน้าคนกินยาทันที
+  slapper.hand.splice(handIdx, 1);
+  game.seq += 1;
+  const newDisorderSlot = {
+    ...disorderCard,
+    instanceId: `disorder_inst_${game.seq}`,
+    treatedBy: null,
+  };
+  drugPlayer.disorders.push(newDisorderSlot);
+
+  addActionLog(
+    game,
+    `⚡ ${slapper.name} ยัดโรค${disorderCard.name} ใส่ ${drugPlayer.name}!`,
+    'attack'
+  );
+
+  // ปิดช่วง Side Effect ทันที (1 โรคต่อยา 1 เม็ด)
+  closeSideEffectWindow(game, {
+    reason: 'SLAPPED',
+    slapperId: slapper.playerId,
+    disorderKey: disorderCard.disorderKey,
+  });
+
+  return { ok: true, slappedDisorder: newDisorderSlot };
+}
+
+/**
+ * Event ในช่วง SIDE_EFFECT_WINDOW: passSideEffect
+ * หากเพื่อนทุกคนกดผ่านครบ ให้ปิดช่วง Side Effect ทันที
+ */
+export function passSideEffect(game, passerPlayerId) {
+  if (!game || game.phase !== GAME_PHASES.SIDE_EFFECT_WINDOW || !game.sideEffectWindow) {
+    return { ok: false, code: 'WINDOW_CLOSED', message: 'ช่วงผลข้างเคียงปิดไปแล้ว' };
+  }
+
+  const windowInfo = game.sideEffectWindow;
+  if (passerPlayerId === windowInfo.drugPlayerId) {
+    return { ok: false, code: 'DRUG_PLAYER_CANNOT_PASS', message: 'คนกินยาไม่ต้องกดผ่าน' };
+  }
+
+  const passer = findPlayer(game, passerPlayerId);
+  if (!passer) {
+    return { ok: false, code: 'PLAYER_NOT_FOUND', message: 'ไม่พบผู้เล่นในเกม' };
+  }
+
+  if (!windowInfo.passedPlayerIds.includes(passerPlayerId)) {
+    windowInfo.passedPlayerIds.push(passerPlayerId);
+  }
+
+  const otherPlayers = game.players.filter((p) => p.playerId !== windowInfo.drugPlayerId);
+  const allOthersPassed = otherPlayers.every((p) =>
+    windowInfo.passedPlayerIds.includes(p.playerId)
+  );
+
+  if (allOthersPassed) {
+    closeSideEffectWindow(game, { reason: 'ALL_PASSED' });
+    return { ok: true, windowClosed: true };
+  }
+
+  return { ok: true, windowClosed: false };
+}
+
+/**
+ * Action: playTherapy(cardId, targetDisorderInstanceId)
+ * ใช้จิตบำบัดลบโรคของตัวเองทิ้งถาวรลง discardPile (ห้ามใช้กับ tremors) -> เช็กชนะทันที
+ */
+export function playTherapy(game, playerId, cardId, targetDisorderInstanceId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดจิตบำบัดในมือของคุณ' };
+  }
+
+  const therapyCard = player.hand[handIdx];
+  if (therapyCard.type !== CARD_TYPES.THERAPY) {
+    return { ok: false, code: 'INVALID_CARD_TYPE', message: 'การ์ดที่เลือกไม่ใช่การ์ดจิตบำบัด' };
+  }
+
+  const disorderIdx = player.disorders.findIndex(
+    (d) => d.instanceId === targetDisorderInstanceId || d.id === targetDisorderInstanceId
+  );
+  if (disorderIdx === -1) {
+    return {
+      ok: false,
+      code: 'DISORDER_NOT_FOUND',
+      message: 'ไม่พบการ์ดโรคเป้าหมายบนหน้าตักของคุณ',
+    };
+  }
+
+  const targetDisorder = player.disorders[disorderIdx];
+  if (targetDisorder.disorderKey === 'tremors' || targetDisorder.canTherapy === false) {
+    return {
+      ok: false,
+      code: 'CANNOT_THERAPY_TREMORS',
+      message: 'โรคตัวสั่น (Tremors) ห้ามใช้การ์ดจิตบำบัดรักษา!',
+    };
+  }
+
+  // ทิ้งการ์ดบำบัดและลบการ์ดโรคลง discardPile ถาวร (รวมถึงยาที่เคยแปะอยู่ถ้ามี)
+  player.hand.splice(handIdx, 1);
+  const [removedDisorder] = player.disorders.splice(disorderIdx, 1);
+
+  game.discardPile.push(therapyCard);
+  if (removedDisorder.treatedBy) {
+    game.discardPile.push(removedDisorder.treatedBy);
+  }
+  game.discardPile.push(stripDisorderInstance(removedDisorder));
+
+  game.actionsLeft -= 1;
+  addActionLog(
+    game,
+    `💚 ${player.name} ใช้จิตบำบัดรักษาโรค${removedDisorder.name} หายขาดถาวร!`,
+    'therapy'
+  );
+
+  // เช็กชนะทันที
+  if (checkAndHandleWin(game, player)) {
+    return { ok: true, won: true };
+  }
+
+  handlePostActionFlow(game);
+  return { ok: true, won: false };
+}
+
+/**
+ * Action: playEpisode(cardId, targetPlayerId)
+ * ใช้ได้เมื่อเพื่อนมีโรคตรง targetDisorder ที่ยังไม่ถูกแปะยา -> ทำงานตาม effectKey ทันที
+ */
+export function playEpisode(game, playerId, cardId, targetPlayerId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (!targetPlayerId || targetPlayerId === playerId) {
+    return { ok: false, code: 'INVALID_TARGET', message: 'ต้องเลือกโจมตีผู้เล่นคนอื่นเท่านั้น' };
+  }
+
+  const targetPlayer = findPlayer(game, targetPlayerId);
+  if (!targetPlayer) {
+    return { ok: false, code: 'TARGET_NOT_FOUND', message: 'ไม่พบผู้เล่นเป้าหมายในห้อง' };
+  }
+
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดอาการกำเริบในมือของคุณ' };
+  }
+
+  const episodeCard = player.hand[handIdx];
+  if (episodeCard.type !== CARD_TYPES.EPISODE) {
+    return {
+      ok: false,
+      code: 'INVALID_CARD_TYPE',
+      message: 'การ์ดที่เลือกไม่ใช่การ์ดอาการกำเริบ (EPISODE)',
+    };
+  }
+
+  const matchingActiveDisorder = targetPlayer.disorders.find(
+    (d) => d.disorderKey === episodeCard.targetDisorder && d.treatedBy === null
+  );
+  if (!matchingActiveDisorder) {
+    const disorderName =
+      DISORDERS_META[episodeCard.targetDisorder]?.name || episodeCard.targetDisorder;
+    return {
+      ok: false,
+      code: 'TARGET_DISORDER_NOT_ACTIVE',
+      message: `${targetPlayer.name} ไม่มีโรค${disorderName}ที่ยังไม่ได้รักษา`,
+    };
+  }
+
+  // ทิ้งการ์ด Episode ลงกองทิ้งก่อนประมวลผลเอฟเฟกต์ (สำคัญมากสำหรับ swap_hands / steal_1_random)
+  player.hand.splice(handIdx, 1);
+  game.discardPile.push(episodeCard);
+  game.actionsLeft -= 1;
+
+  let effectSummary = '';
+
+  switch (episodeCard.effectKey) {
+    case 'skip_turn': {
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.SKIP_TURN)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.SKIP_TURN);
+      }
+      effectSummary = `${targetPlayer.name} ต้องข้ามเทิร์นหน้า!`;
+      break;
+    }
+
+    case 'discard_2_random': {
+      const count = Math.min(2, targetPlayer.hand.length);
+      for (let i = 0; i < count; i += 1) {
+        const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
+        const [dropped] = targetPlayer.hand.splice(randIdx, 1);
+        game.discardPile.push(dropped);
+      }
+      effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งไพ่ ${count} ใบ!`;
+      break;
+    }
+
+    case 'discard_all_drugs': {
+      const drugs = targetPlayer.hand.filter((c) => c.type === CARD_TYPES.DRUG);
+      targetPlayer.hand = targetPlayer.hand.filter((c) => c.type !== CARD_TYPES.DRUG);
+      game.discardPile.push(...drugs);
+      effectSummary = `${targetPlayer.name} ทิ้งการ์ดยาในมือทั้งหมด (${drugs.length} ใบ)!`;
+      break;
+    }
+
+    case 'steal_1_random': {
+      if (targetPlayer.hand.length > 0) {
+        const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
+        const [stolen] = targetPlayer.hand.splice(randIdx, 1);
+        player.hand.push(stolen);
+        effectSummary = `ขโมยไพ่แบบสุ่ม 1 ใบจากมือ ${targetPlayer.name}!`;
+      } else {
+        effectSummary = `${targetPlayer.name} ไม่มีไพ่ในมือให้ขโมย!`;
+      }
+      break;
+    }
+
+    case 'swap_hands': {
+      const myOldHand = [...player.hand];
+      player.hand = [...targetPlayer.hand];
+      targetPlayer.hand = myOldHand;
+      effectSummary = `สลับไพ่ทั้งมือกับ ${targetPlayer.name}!`;
+      break;
+    }
+
+    case 'drop_1_and_no_drug': {
+      let droppedCount = 0;
+      if (targetPlayer.hand.length > 0) {
+        const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
+        const [dropped] = targetPlayer.hand.splice(randIdx, 1);
+        game.discardPile.push(dropped);
+        droppedCount = 1;
+      }
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
+      }
+      effectSummary = `${targetPlayer.name} เสียไพ่สุ่ม ${droppedCount} ใบ และตาหน้าห้ามกินยา!`;
+      break;
+    }
+
+    case 'no_draw_next': {
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRAW_NEXT)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRAW_NEXT);
+      }
+      effectSummary = `${targetPlayer.name} ห้ามจั่วไพ่ในเทิร์นหน้า!`;
+      break;
+    }
+
+    case 'no_drug_next': {
+      if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
+        targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
+      }
+      effectSummary = `${targetPlayer.name} ห้ามกินยาในเทิร์นหน้า!`;
+      break;
+    }
+
+    default:
+      effectSummary = `ส่งผลใส่ ${targetPlayer.name}!`;
+  }
+
+  addActionLog(
+    game,
+    `💀 ${player.name} ใช้${episodeCard.name} ใส่ ${targetPlayer.name} — ${effectSummary}`,
+    'attack'
+  );
+
+  handlePostActionFlow(game);
+  return { ok: true, effectKey: episodeCard.effectKey };
+}
+
+/**
+ * Action: playRelapse(cardId, targetPlayerId, targetDisorderInstanceId)
+ * ถอดยาออกจากโรคที่เพื่อนแปะไว้ (ทิ้งยาลง discardPile) ให้โรคกลับมาป่วยใหม่
+ */
+export function playRelapse(game, playerId, cardId, targetPlayerId, targetDisorderInstanceId) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (!targetPlayerId || targetPlayerId === playerId) {
+    return { ok: false, code: 'INVALID_TARGET', message: 'ต้องใช้ใส่ผู้เล่นคนอื่นเท่านั้น' };
+  }
+
+  const targetPlayer = findPlayer(game, targetPlayerId);
+  if (!targetPlayer) {
+    return { ok: false, code: 'TARGET_NOT_FOUND', message: 'ไม่พบผู้เล่นเป้าหมาย' };
+  }
+
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบการ์ดอาการทรุดในมือของคุณ' };
+  }
+
+  const relapseCard = player.hand[handIdx];
+  if (relapseCard.type !== CARD_TYPES.RELAPSE) {
+    return { ok: false, code: 'INVALID_CARD_TYPE', message: 'การ์ดที่เลือกไม่ใช่การ์ดอาการทรุด' };
+  }
+
+  const targetDisorder = findDisorderOnPlayer(targetPlayer, targetDisorderInstanceId);
+  if (!targetDisorder) {
+    return { ok: false, code: 'DISORDER_NOT_FOUND', message: 'ไม่พบโรคเป้าหมายบนหน้าตักเพื่อน' };
+  }
+
+  if (targetDisorder.treatedBy === null) {
+    return {
+      ok: false,
+      code: 'DISORDER_NOT_TREATED',
+      message: `โรค${targetDisorder.name}ของ ${targetPlayer.name} ยังไม่ได้แปะยารักษา`,
+    };
+  }
+
+  // ถอดยาออกจากโรค ทิ้งทั้งการ์ดอาการทรุดและยาลง discardPile
+  player.hand.splice(handIdx, 1);
+  const removedDrug = targetDisorder.treatedBy;
+  targetDisorder.treatedBy = null;
+
+  game.discardPile.push(relapseCard);
+  game.discardPile.push(removedDrug);
+  game.actionsLeft -= 1;
+
+  addActionLog(
+    game,
+    `🔄 ${player.name} ใช้อาการทรุด ถอด${removedDrug.name}ออกจากโรค${targetDisorder.name}ของ ${targetPlayer.name}!`,
+    'attack'
+  );
+
+  handlePostActionFlow(game);
+  return { ok: true, removedDrug };
+}
+
+/**
+ * Action: playMisdiagnosis(cardId, myDisorderInstanceId, targetPlayerId, targetDisorderInstanceId)
+ * สลับโรคที่ยังไม่ได้รักษากัน โดยเช็กก่อนว่าหลังสลับแล้วทั้งคู่ต้องไม่มีโรคซ้ำชื่อเดิม
+ */
+export function playMisdiagnosis(
+  game,
+  playerId,
+  cardId,
+  myDisorderInstanceId,
+  targetPlayerId,
+  targetDisorderInstanceId
+) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+  if (game.phase !== GAME_PHASES.ACTION_PHASE || game.actionsLeft <= 0) {
+    return { ok: false, code: 'NO_ACTIONS_LEFT', message: 'คุณใช้แอ็กชันครบแล้วในเทิร์นนี้' };
+  }
+
+  const { player } = check;
+  if (!targetPlayerId || targetPlayerId === playerId) {
+    return { ok: false, code: 'INVALID_TARGET', message: 'ต้องสลับโรคกับผู้เล่นคนอื่นเท่านั้น' };
+  }
+
+  const targetPlayer = findPlayer(game, targetPlayerId);
+  if (!targetPlayer) {
+    return { ok: false, code: 'TARGET_NOT_FOUND', message: 'ไม่พบผู้เล่นเป้าหมาย' };
+  }
+
+  const handIdx = player.hand.findIndex((c) => c.id === cardId);
+  if (handIdx === -1) {
+    return {
+      ok: false,
+      code: 'CARD_NOT_IN_HAND',
+      message: 'ไม่พบการ์ดวินิจฉัยผิดพลาดในมือของคุณ',
+    };
+  }
+
+  const misdiagnosisCard = player.hand[handIdx];
+  if (misdiagnosisCard.type !== CARD_TYPES.MISDIAGNOSIS) {
+    return {
+      ok: false,
+      code: 'INVALID_CARD_TYPE',
+      message: 'การ์ดที่เลือกไม่ใช่การ์ดวินิจฉัยผิดพลาด',
+    };
+  }
+
+  const myIdx = player.disorders.findIndex(
+    (d) => d.instanceId === myDisorderInstanceId || d.id === myDisorderInstanceId
+  );
+  if (myIdx === -1) {
+    return { ok: false, code: 'MY_DISORDER_NOT_FOUND', message: 'ไม่พบโรคของคุณที่เลือกสลับ' };
+  }
+
+  const theirIdx = targetPlayer.disorders.findIndex(
+    (d) => d.instanceId === targetDisorderInstanceId || d.id === targetDisorderInstanceId
+  );
+  if (theirIdx === -1) {
+    return {
+      ok: false,
+      code: 'TARGET_DISORDER_NOT_FOUND',
+      message: 'ไม่พบโรคของเพื่อนที่เลือกสลับ',
+    };
+  }
+
+  const myDisorder = player.disorders[myIdx];
+  const theirDisorder = targetPlayer.disorders[theirIdx];
+
+  if (myDisorder.treatedBy !== null) {
+    return {
+      ok: false,
+      code: 'MY_DISORDER_ALREADY_TREATED',
+      message: 'ไม่สามารถสลับโรคของคุณที่แปะยารักษาไว้แล้วได้',
+    };
+  }
+
+  if (theirDisorder.treatedBy !== null) {
+    return {
+      ok: false,
+      code: 'TARGET_DISORDER_ALREADY_TREATED',
+      message: 'ไม่สามารถสลับโรคของเพื่อนที่แปะยารักษาไว้แล้วได้',
+    };
+  }
+
+  if (myDisorder.disorderKey === theirDisorder.disorderKey) {
+    return {
+      ok: false,
+      code: 'SAME_DISORDER_KEY',
+      message: 'ไม่สามารถสลับโรคชนิดเดียวกันได้',
+    };
+  }
+
+  // เช็กว่าหลังสลับแล้ว ทั้งสองฝ่ายต้องไม่มีโรคซ้ำชื่อเดิมบนหน้าตัก (รวมโรคที่แปะยาไว้แล้วด้วย)
+  const myRemainingKeys = new Set(
+    player.disorders.filter((_, idx) => idx !== myIdx).map((d) => d.disorderKey)
+  );
+  const theirRemainingKeys = new Set(
+    targetPlayer.disorders.filter((_, idx) => idx !== theirIdx).map((d) => d.disorderKey)
+  );
+
+  if (myRemainingKeys.has(theirDisorder.disorderKey)) {
+    return {
+      ok: false,
+      code: 'WOULD_DUPLICATE_SELF',
+      message: `สลับไม่ได้ เพราะคุณมีโรค${theirDisorder.name}อยู่บนหน้าตักแล้ว`,
+    };
+  }
+
+  if (theirRemainingKeys.has(myDisorder.disorderKey)) {
+    return {
+      ok: false,
+      code: 'WOULD_DUPLICATE_TARGET',
+      message: `สลับไม่ได้ เพราะ ${targetPlayer.name} มีโรค${myDisorder.name}อยู่บนหน้าตักแล้ว`,
+    };
+  }
+
+  // ดำเนินการสลับโรคและทิ้งการ์ดลง discardPile
+  player.hand.splice(handIdx, 1);
+  game.discardPile.push(misdiagnosisCard);
+
+  player.disorders[myIdx] = theirDisorder;
+  targetPlayer.disorders[theirIdx] = myDisorder;
+  game.actionsLeft -= 1;
+
+  addActionLog(
+    game,
+    `🔀 ${player.name} ใช้วินิจฉัยผิดพลาด สลับโรค${myDisorder.name} กับโรค${theirDisorder.name}ของ ${targetPlayer.name}!`,
+    'attack'
+  );
+
+  handlePostActionFlow(game);
+  return { ok: true };
+}
+
+/**
+ * ทิ้งไพ่ส่วนเกินเมื่อไพ่ในมือเกิน 6 ใบ (ไม่เสีย action ใช้ได้เฉพาะตอนไพ่ในมือ > 6)
+ */
+export function discardExcessCards(game, playerId, cardIdsInput) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+
+  const { player } = check;
+  if (player.hand.length <= MAX_HAND_SIZE) {
+    return {
+      ok: false,
+      code: 'HAND_NOT_OVER_LIMIT',
+      message: 'ไพ่ในมือของคุณไม่ได้เกิน 6 ใบ',
+    };
+  }
+
+  const cardIds = Array.isArray(cardIdsInput) ? cardIdsInput : [cardIdsInput].filter(Boolean);
+  if (cardIds.length === 0) {
+    return { ok: false, code: 'NO_CARDS_SELECTED', message: 'กรุณาเลือกไพ่ที่ต้องการทิ้ง' };
+  }
+
+  const excessAllowed = player.hand.length - MAX_HAND_SIZE;
+  if (cardIds.length > excessAllowed) {
+    return {
+      ok: false,
+      code: 'TOO_MANY_CARDS',
+      message: `ทิ้งส่วนเกินได้สูงสุด ${excessAllowed} ใบเท่านั้น`,
+    };
+  }
+
+  // ตรวจสอบว่าการ์ดทุกใบอยู่ในมือครบก่อนลบจริง
+  const uniqueIds = [...new Set(cardIds)];
+  if (uniqueIds.length !== cardIds.length) {
+    return { ok: false, code: 'DUPLICATE_CARD_IDS', message: 'เลือกไพ่ซ้ำกันไม่ได้' };
+  }
+  for (const id of uniqueIds) {
+    if (!player.hand.some((c) => c.id === id)) {
+      return { ok: false, code: 'CARD_NOT_IN_HAND', message: 'ไม่พบไพ่ที่เลือกในมือของคุณ' };
+    }
+  }
+
+  const discardedNames = [];
+  for (const id of uniqueIds) {
+    const idx = player.hand.findIndex((c) => c.id === id);
+    const [removed] = player.hand.splice(idx, 1);
+    game.discardPile.push(removed);
+    discardedNames.push(removed.name);
+  }
+
+  addActionLog(
+    game,
+    `${player.name} ทิ้งไพ่ส่วนเกิน: ${discardedNames.join(', ')}`,
+    'info'
+  );
+
+  // หากเคยใช้แอ็กชันหมดแล้ว (DISCARD_LIMIT) และทิ้งจนเหลือ <= 6 ใบ ให้จบเทิร์นทันที
+  if (player.hand.length <= MAX_HAND_SIZE) {
+    if (game.actionsLeft <= 0) {
+      advanceToNextTurn(game);
+    } else {
+      game.phase = GAME_PHASES.ACTION_PHASE;
+    }
+  }
+
+  return {
+    ok: true,
+    remainingExcess: Math.max(0, player.hand.length - MAX_HAND_SIZE),
+  };
+}
+
+/**
+ * Action: endTurn - จบเทิร์นก่อน action หมดได้
+ * แต่ถ้าไพ่ในมือเกิน 6 ใบ ต้องบังคับเลือกทิ้งให้เหลือไม่เกิน 6 ใบก่อน
+ */
+export function endTurn(game, playerId, optionalDiscardCardIds = null) {
+  const check = validateTurnActor(game, playerId);
+  if (!check.ok) return check;
+
+  const { player } = check;
+
+  // รองรับกรณีส่งรายการไพ่ที่จะทิ้งส่วนเกินมาพร้อมคำสั่ง endTurn
+  if (Array.isArray(optionalDiscardCardIds) && optionalDiscardCardIds.length > 0) {
+    const discardRes = discardExcessCards(game, playerId, optionalDiscardCardIds);
+    if (!discardRes.ok) return discardRes;
+    // หาก actionsLeft === 0 แล้ว discardExcessCards เลื่อนเทิร์นให้แล้ว ให้จบเลย
+    if (getCurrentTurnPlayer(game)?.playerId !== playerId) {
+      return { ok: true };
+    }
+  }
+
+  if (player.hand.length > MAX_HAND_SIZE) {
+    const mustDiscardCount = player.hand.length - MAX_HAND_SIZE;
+    if (game.actionsLeft <= 0) {
+      game.phase = GAME_PHASES.DISCARD_LIMIT;
+    }
+    return {
+      ok: false,
+      code: 'HAND_LIMIT_EXCEEDED',
+      mustDiscardCount,
+      message: `ไพ่ในมือเกิน ${MAX_HAND_SIZE} ใบ ต้องเลือกทิ้ง ${mustDiscardCount} ใบก่อนจบเทิร์น`,
+    };
+  }
+
+  addActionLog(game, `${player.name} จบเทิร์น`, 'turn');
+  game.actionsLeft = 0;
+  advanceToNextTurn(game);
+  return { ok: true };
+}
+
+/**
+ * จัดการกรณีผู้เล่นกดออกจากห้องกลางคันขณะเกมกำลังเล่นอยู่
+ */
+export function handlePlayerLeaveGame(game, leavingPlayerId) {
+  if (!game || game.phase === GAME_PHASES.GAME_OVER) return;
+
+  const leavingIdx = game.players.findIndex((p) => p.playerId === leavingPlayerId);
+  if (leavingIdx === -1) return;
+
+  const [leavingPlayer] = game.players.splice(leavingIdx, 1);
+
+  // คืนไพ่ทั้งหมดของผู้เล่นที่ออกลงกองทิ้ง
+  game.discardPile.push(...leavingPlayer.hand);
+  for (const d of leavingPlayer.disorders) {
+    if (d.treatedBy) game.discardPile.push(d.treatedBy);
+    game.discardPile.push(stripDisorderInstance(d));
+  }
+
+  addActionLog(game, `${leavingPlayer.name} ออกจากห้องทดลอง`, 'warning');
+
+  if (game.players.length === 1) {
+    clearSideEffectTimer(game);
+    game.sideEffectWindow = null;
+    game.phase = GAME_PHASES.GAME_OVER;
+    game.actionsLeft = 0;
+    const soleSurvivor = game.players[0];
+    game.winner = {
+      playerId: soleSurvivor.playerId,
+      name: soleSurvivor.name,
+      seatNumber: soleSurvivor.seatNumber,
+    };
+    addActionLog(
+      game,
+      `🏆 ผู้เล่นคนอื่นออกจากห้องหมด ${soleSurvivor.name} ชนะเกมโดยปริยาย!`,
+      'win'
+    );
+    return;
+  }
+
+  if (game.players.length === 0) {
+    clearSideEffectTimer(game);
+    return;
+  }
+
+  // ปรับ turnIndex ให้ชี้ผู้เล่นที่ถูกต้องหลังลบออกจากอาร์เรย์
+  const wasCurrentTurn = leavingIdx === game.turnIndex;
+  if (leavingIdx < game.turnIndex) {
+    game.turnIndex -= 1;
+  } else if (game.turnIndex >= game.players.length) {
+    game.turnIndex = 0;
+  }
+
+  // หากอยู่ในช่วง SIDE_EFFECT_WINDOW
+  if (game.phase === GAME_PHASES.SIDE_EFFECT_WINDOW && game.sideEffectWindow) {
+    if (game.sideEffectWindow.drugPlayerId === leavingPlayerId) {
+      clearSideEffectTimer(game);
+      game.sideEffectWindow = null;
+      startTurnForCurrentIndex(game);
+      return;
+    }
+
+    game.sideEffectWindow.passedPlayerIds = game.sideEffectWindow.passedPlayerIds.filter(
+      (id) => id !== leavingPlayerId
+    );
+    const otherPlayers = game.players.filter(
+      (p) => p.playerId !== game.sideEffectWindow.drugPlayerId
+    );
+    if (
+      otherPlayers.length === 0 ||
+      otherPlayers.every((p) => game.sideEffectWindow.passedPlayerIds.includes(p.playerId))
+    ) {
+      closeSideEffectWindow(game, { reason: 'ALL_PASSED' });
+    }
+    return;
+  }
+
+  if (wasCurrentTurn) {
+    startTurnForCurrentIndex(game);
+  }
+}
+
+/**
+ * สร้าง View ของ Game State แบบ Server-Authoritative สำหรับผู้เล่นแต่ละคนแยกตาม Socket
+ * - ส่งไพ่ในมือ (myHand) เฉพาะของ viewerPlayerId เท่านั้น
+ * - ผู้เล่นคนอื่นจะเห็นแค่ handCount (จำนวนไพ่ในมือ)
+ * - ซ่อนไพ่ใน drawPile และลำดับไพ่ใน discardPile (ส่งเฉพาะจำนวนและใบบนสุด)
+ */
+export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
+  if (!game) return null;
+
+  const currentTurnPlayer = getCurrentTurnPlayer(game);
+  const viewerPlayer = findPlayer(game, viewerPlayerId);
+  const roomPlayersById = new Map(
+    (roomMeta?.players || []).map((rp) => [rp.playerId, rp])
+  );
+
+  let sideEffectView = null;
+  if (game.phase === GAME_PHASES.SIDE_EFFECT_WINDOW && game.sideEffectWindow) {
+    const win = game.sideEffectWindow;
+    const drugPlayer = findPlayer(game, win.drugPlayerId);
+    const existingDisorderKeys = new Set(
+      (drugPlayer?.disorders || []).map((d) => d.disorderKey)
+    );
+    const eligibleDisorderKeys = win.drugCard.sideEffects.filter(
+      (key) => !existingDisorderKeys.has(key)
+    );
+
+    const canSlapCardIds =
+      viewerPlayer && viewerPlayer.playerId !== win.drugPlayerId
+        ? viewerPlayer.hand
+            .filter(
+              (c) =>
+                c.type === CARD_TYPES.DISORDER &&
+                eligibleDisorderKeys.includes(c.disorderKey)
+            )
+            .map((c) => c.id)
+        : [];
+
+    sideEffectView = {
+      drugPlayerId: win.drugPlayerId,
+      drugPlayerName: win.drugPlayerName,
+      drugCard: win.drugCard,
+      targetDisorderInstanceId: win.targetDisorderInstanceId,
+      startedAt: win.startedAt,
+      endsAt: win.endsAt,
+      durationMs: win.durationMs,
+      passedPlayerIds: [...win.passedPlayerIds],
+      eligibleDisorderKeys,
+      hasViewerPassed: win.passedPlayerIds.includes(viewerPlayerId),
+      canSlapCardIds,
+    };
+  }
+
+  return {
+    roomCode: roomMeta?.code || null,
+    startedAt: game.startedAt,
+    phase: game.phase,
+    turnNumber: game.turnNumber,
+    turnIndex: game.turnIndex,
+    currentTurnPlayerId: currentTurnPlayer?.playerId || null,
+    currentTurnPlayerName: currentTurnPlayer?.name || null,
+    actionsLeft: game.actionsLeft,
+    maxHandSize: MAX_HAND_SIZE,
+    mustDiscardCount:
+      currentTurnPlayer && currentTurnPlayer.hand.length > MAX_HAND_SIZE
+        ? currentTurnPlayer.hand.length - MAX_HAND_SIZE
+        : 0,
+    drawPileCount: game.drawPile.length,
+    discardPileCount: game.discardPile.length,
+    topDiscard:
+      game.discardPile.length > 0
+        ? game.discardPile[game.discardPile.length - 1]
+        : null,
+    sideEffectWindow: sideEffectView,
+    winner: game.winner,
+    actionLog: [...game.actionLog],
+    myPlayerId: viewerPlayerId,
+    myHand: viewerPlayer ? viewerPlayer.hand.map((c) => ({ ...c })) : [],
+    players: game.players.map((gp) => {
+      const rm = roomPlayersById.get(gp.playerId);
+      return {
+        playerId: gp.playerId,
+        name: rm?.name || gp.name,
+        seatIndex: gp.seatIndex,
+        seatNumber: gp.seatNumber,
+        connected: rm ? rm.connected : true,
+        isHost: roomMeta ? roomMeta.hostId === gp.playerId : false,
+        isCurrentTurn: gp.playerId === currentTurnPlayer?.playerId,
+        handCount: gp.hand.length,
+        statusEffects: [...gp.statusEffects],
+        disorders: gp.disorders.map((d) => ({
+          ...d,
+          treatedBy: d.treatedBy ? { ...d.treatedBy } : null,
+        })),
+      };
+    }),
+  };
+}

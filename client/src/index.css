@@ -1,0 +1,205 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100dvw;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    background-color: #131629;
+    color: #ffffff;
+    font-family: 'Kanit', system-ui, -apple-system, sans-serif;
+    overscroll-behavior: none;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+}
+
+/* เว้นระยะ Safe Area ซ้าย-ขวา-บน-ล่าง ป้องกันรูกล้องหน้าหรือแถบระบบบังในโหมดแนวนอน */
+.safe-landscape-pad {
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+  padding-top: max(0.25rem, env(safe-area-inset-top));
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+}
+
+/* พื้นหลังหน้า Lobby สไตล์อินดี้บอร์ดเกมสีน้ำเงินกรมท่า + ลายจุด Polka Dot */
+.bg-medical-grid {
+  background-color: #131629;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.085) 1.5px, transparent 1.5px),
+    linear-gradient(180deg, #131629 0%, #1e223d 100%);
+  background-size: 22px 22px, 100% 100%;
+}
+
+/* พื้นโต๊ะบอร์ดเกม Dark Pop (#131629 ถึง #1E223D) พร้อมลาย Polka Dot */
+.apothecary-table {
+  background-color: #161a32;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1.5px, transparent 1.5px),
+    radial-gradient(circle at 50% 45%, rgba(131, 56, 236, 0.14) 0%, transparent 62%),
+    linear-gradient(180deg, #131629 0%, #1e223d 55%, #151930 100%);
+  background-size: 20px 20px, 100% 100%, 100% 100%;
+}
+
+/* ขอบเรืองแสงสำหรับไพ่ในมือที่เล่นได้ในเทิร์นนี้ (Playable Glow โทนสดใส) */
+@keyframes popGlowDrug {
+  0%, 100% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 2px rgba(46, 196, 182, 0.55), 0 0 10px rgba(46, 196, 182, 0.45);
+  }
+  50% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 3px #2ec4b6, 0 0 18px rgba(46, 196, 182, 0.85);
+  }
+}
+
+@keyframes popGlowTherapy {
+  0%, 100% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 2px rgba(255, 183, 3, 0.55), 0 0 10px rgba(255, 183, 3, 0.45);
+  }
+  50% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 3px #ffb703, 0 0 18px rgba(255, 183, 3, 0.9);
+  }
+}
+
+@keyframes popGlowEpisode {
+  0%, 100% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 2px rgba(131, 56, 236, 0.55), 0 0 10px rgba(131, 56, 236, 0.45);
+  }
+  50% {
+    box-shadow: 0 4px 0 #0b0d1a, 0 0 0 3px #a66bff, 0 0 18px rgba(166, 107, 255, 0.9);
+  }
+}
+
+.playable-glow-mint {
+  animation: popGlowDrug 1.8s ease-in-out infinite;
+}
+
+.playable-glow-gold {
+  animation: popGlowTherapy 1.8s ease-in-out infinite;
+}
+
+.playable-glow-violet {
+  animation: popGlowEpisode 1.8s ease-in-out infinite;
+}
+
+/* ขอบจอปาร์ตี้นีออนเหลือง-แดงกะพริบเร้าใจช่วงลุ้น Side Effect 10 วินาที */
+@keyframes partyAlertPulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes partyBarStripes {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 32px 0;
+  }
+}
+
+.heartbeat-vignette-normal {
+  box-shadow: inset 0 0 0 5px rgba(255, 183, 3, 0.75), inset 0 0 40px rgba(255, 90, 95, 0.45);
+  animation: partyAlertPulse 0.95s ease-in-out infinite;
+}
+
+.heartbeat-vignette-urgent {
+  box-shadow: inset 0 0 0 7px rgba(255, 90, 95, 0.95), inset 0 0 54px rgba(255, 183, 3, 0.65);
+  animation: partyAlertPulse 0.32s ease-in-out infinite;
+}
+
+.neon-party-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #ffb703,
+    #ffb703 10px,
+    #ff5a5f 10px,
+    #ff5a5f 20px
+  );
+  background-size: 28px 28px;
+  animation: partyBarStripes 0.55s linear infinite;
+}
+
+/* ============================================================================
+   CSS Effects สำหรับ <AnimatedCardArt /> (เม็ดฝน, ออร่ายา, ไฟสล็อต, รัศมีทอง)
+   ============================================================================ */
+@keyframes cardRainFall {
+  0% {
+    transform: translateY(-110%) translateX(4px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(240%) translateX(-8px);
+    opacity: 0;
+  }
+}
+
+.card-rain-drop {
+  animation: cardRainFall 0.85s linear infinite;
+}
+
+@keyframes cardMintAuraRise {
+  0% {
+    transform: translateY(100%) scale(0.85);
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(-120%) scale(1.15);
+    opacity: 0;
+  }
+}
+
+.card-mint-aura {
+  animation: cardMintAuraRise 1.25s ease-out infinite;
+}
+
+@keyframes casinoFlashBorder {
+  0%, 100% {
+    box-shadow: inset 0 0 0 4px #ffb703, inset 0 0 24px rgba(255, 183, 3, 0.75);
+  }
+  33% {
+    box-shadow: inset 0 0 0 4px #ff5a5f, inset 0 0 24px rgba(255, 90, 95, 0.85);
+  }
+  66% {
+    box-shadow: inset 0 0 0 4px #2ec4b6, inset 0 0 24px rgba(46, 196, 182, 0.85);
+  }
+}
+
+.casino-flash-overlay {
+  animation: casinoFlashBorder 0.45s steps(1) infinite;
+}
+
+/* ซ่อน Scrollbar */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.thin-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: #14182e;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: #3b4275;
+  border-radius: 9999px;
+}

@@ -1,0 +1,827 @@
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { RefreshCw, CheckCircle2, Ban, X } from 'lucide-react';
+import { socket } from '../utils/socket';
+import VintageCard from './VintageCard';
+import OpponentsBar from './board/OpponentsBar';
+import TableCenter from './board/TableCenter';
+import CardActionSheet from './board/CardActionSheet';
+import SideEffectOverlay from './board/SideEffectOverlay';
+import DiscardOverflowModal from './board/DiscardOverflowModal';
+import GameOverModal from './board/GameOverModal';
+import ReactionSystem, { SlySmirkIcon } from './board/ReactionSystem';
+import DramaticCutIn, { buildDramaticCutIn } from './board/DramaticCutIn';
+import { evaluateCardPlayability, STATUS_EFFECT_META } from '../utils/gameHelpers';
+import {
+  REACTION_COOLDOWN_MS,
+  getSavedSoundEnabled,
+  saveSoundEnabled,
+} from '../utils/reactionsData';
+import {
+  unlockAudioEngine,
+  playCardDrawSfx,
+  playCardDiscardSfx,
+  playDrugChimeSfx,
+  playTherapySparkleSfx,
+  playHeavyImpactSfx,
+} from '../utils/soundEffects';
+import { triggerHaptic } from '../utils/haptics';
+
+export default function GameBoard({
+  room,
+  game,
+  myPlayerId,
+  isConnected,
+  onOpenCards,
+  onOpenRules,
+  onPlayAgain,
+  onReturnToLobby,
+  onLeaveRoom,
+  onNotify,
+}) {
+  const [selectedHandCardId, setSelectedHandCardId] = useState(null);
+  const [inspectedMyDisorder, setInspectedMyDisorder] = useState(null);
+  const [discardDrawMode, setDiscardDrawMode] = useState(false);
+  const [manualEndTurnDiscardOpen, setManualEndTurnDiscardOpen] = useState(false);
+  const [confirmLeaveOpen, setConfirmLeaveOpen] = useState(false);
+  const [isReactionTrayOpen, setIsReactionTrayOpen] = useState(false);
+  const [reactionCooldownMs, setReactionCooldownMs] = useState(0);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() => getSavedSoundEnabled());
+
+  const [activeCutIn, setActiveCutIn] = useState(null);
+  const [redFlashActive, setRedFlashActive] = useState(false);
+  const [isShaking, setIsShaking] = useState(false);
+  const [slammedDisorderId, setSlammedDisorderId] = useState(null);
+  const [plusOneAlert, setPlusOneAlert] = useState(null);
+
+  const boardContainerRef = useRef(null);
+  const myDisordersRowRef = useRef(null);
+  const prevGameSnapshotRef = useRef(null);
+  const soundEnabledRef = useRef(soundEnabled);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const handleToggleMasterSound = () => {
+    unlockAudioEngine();
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      saveSoundEnabled(next);
+      return next;
+    });
+  };
+
+  const isHost = room?.hostId === myPlayerId;
+  const me = game?.players?.find((p) => p.playerId === myPlayerId) || null;
+  const opponents = useMemo(
+    () => (game?.players || []).filter((p) => p.playerId !== myPlayerId),
+    [game?.players, myPlayerId]
+  );
+
+  const myHand = game?.myHand || [];
+  const isMyTurn = game?.currentTurnPlayerId === myPlayerId;
+  const inActionPhase = game?.phase === 'ACTION_PHASE';
+  const hasActions = (game?.actionsLeft || 0) > 0;
+  const hasNoDraw = me?.statusEffects?.includes('no_draw_next');
+
+  // ตรวจจับการเล่นการ์ดเพื่อเด้งฉาก Cut-in (~1.2 วินาที), เสียงสังเคราะห์, จอสั่น และสั่นมือถือ (Web Vibration API)
+  useEffect(() => {
+    if (!game) {
+      prevGameSnapshotRef.current = null;
+      return undefined;
+    }
+
+    const prev = prevGameSnapshotRef.current;
+    const latestLog =
+      game.actionLog && game.actionLog.length > 0
+        ? game.actionLog[game.actionLog.length - 1]
+        : null;
+    const prevLatestLog =
+      prev?.actionLog && prev.actionLog.length > 0
+        ? prev.actionLog[prev.actionLog.length - 1]
+        : null;
+
+    const isFreshMatch =
+      !prev ||
+      (game.startedAt && prev.startedAt && game.startedAt !== prev.startedAt) ||
+      (game.turnNumber === 1 &&
+        prev.turnNumber > 1 &&
+        (game.actionLog?.length || 0) <= 2);
+
+    if (isFreshMatch) {
+      setSelectedHandCardId(null);
+      setDiscardDrawMode(false);
+      setManualEndTurnDiscardOpen(false);
+      prevGameSnapshotRef.current = game;
+      if (prev) {
+        playCardDrawSfx(soundEnabledRef.current);
+      }
+      return undefined;
+    }
+
+    const timers = [];
+    const soundOn = soundEnabledRef.current;
+    const prevMe = prev.players?.find((p) => p.playerId === myPlayerId);
+    const currMe = game.players?.find((p) => p.playerId === myPlayerId);
+
+    let playedPrimarySfx = false;
+    if (latestLog && latestLog.id !== prevLatestLog?.id) {
+      // สร้างฉาก Cut-in 1.2 วินาทีสำหรับกินยา / บำบัด / อาการกำเริบ / อาการทรุด / วินิจฉัยผิด / ยัดโรคสำเร็จ
+      const cutInData = buildDramaticCutIn(latestLog, game, prev);
+      if (cutInData) {
+        setActiveCutIn(cutInData);
+        timers.push(setTimeout(() => setActiveCutIn(null), 1200));
+      }
+
+      if (latestLog.type === 'drug') {
+        playDrugChimeSfx(soundOn);
+        playedPrimarySfx = true;
+      } else if (latestLog.type === 'therapy') {
+        playTherapySparkleSfx(soundOn);
+        playedPrimarySfx = true;
+      } else if (latestLog.type === 'attack') {
+        playHeavyImpactSfx(soundOn);
+        playedPrimarySfx = true;
+
+        setIsShaking(true);
+        setRedFlashActive(true);
+        timers.push(setTimeout(() => setIsShaking(false), 380));
+        timers.push(setTimeout(() => setRedFlashActive(false), 450));
+
+        // หากเราเป็นเป้าหมายที่โดนฟาดอาการกำเริบหรือดื้อยา ให้สั่นมือถือเบาๆ
+        if (currMe?.name && latestLog.message.includes(currMe.name)) {
+          triggerHaptic([45, 30, 75]);
+        }
+      }
+    }
+
+    // ตรวจจับกรณีเราโดนเพื่อนยัดโรคใหม่ลงแถว "โรคของฉัน"
+    if (prevMe && currMe && currMe.disorders.length > prevMe.disorders.length) {
+      const prevDisorderIds = new Set(prevMe.disorders.map((d) => d.instanceId));
+      const newlyAdded = currMe.disorders.find((d) => !prevDisorderIds.has(d.instanceId));
+      if (newlyAdded) {
+        setSlammedDisorderId(newlyAdded.instanceId);
+        setPlusOneAlert({
+          key: `${newlyAdded.instanceId}_${Date.now()}`,
+          text: `+1 โรคใหม่! (${newlyAdded.name})`,
+        });
+        triggerHaptic([55, 35, 85]);
+
+        requestAnimationFrame(() => {
+          if (myDisordersRowRef.current) {
+            myDisordersRowRef.current.scrollTo({
+              left: myDisordersRowRef.current.scrollWidth,
+              behavior: 'smooth',
+            });
+          }
+        });
+
+        timers.push(setTimeout(() => setSlammedDisorderId(null), 900));
+        timers.push(setTimeout(() => setPlusOneAlert(null), 1200));
+      }
+    }
+
+    if (!playedPrimarySfx) {
+      const prevHandIds = new Set((prev.myHand || []).map((c) => c.id));
+      const gainedCardInHand = (game.myHand || []).some((c) => !prevHandIds.has(c.id));
+      if (gainedCardInHand) {
+        playCardDrawSfx(soundOn);
+      } else if (game.discardPileCount > prev.discardPileCount) {
+        playCardDiscardSfx(soundOn);
+      }
+    }
+
+    prevGameSnapshotRef.current = game;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+    };
+  }, [game, myPlayerId]);
+
+  const selectedHandCard = useMemo(
+    () => myHand.find((c) => c.id === selectedHandCardId) || null,
+    [myHand, selectedHandCardId]
+  );
+
+  const playableMap = useMemo(() => {
+    const map = {};
+    if (!game) return map;
+    for (const c of myHand) {
+      map[c.id] = evaluateCardPlayability(c, game, myPlayerId).playable;
+    }
+    return map;
+  }, [myHand, game, myPlayerId]);
+
+  const emitGameAction = (eventName, payload = {}, onSuccess) => {
+    if (isSubmitting) return;
+    unlockAudioEngine();
+    setIsSubmitting(true);
+    socket.emit(eventName, payload, (res) => {
+      setIsSubmitting(false);
+      if (!res?.ok) {
+        if (onNotify) onNotify(res?.message || 'ไม่สามารถทำรายการนี้ได้', 'warning');
+        return;
+      }
+      if (onSuccess) onSuccess(res);
+    });
+  };
+
+  const handleDrawCard = () => emitGameAction('game:drawCard', {});
+
+  const handleDiscardAndDraw = (cardId) => {
+    emitGameAction('game:discardAndDraw', { cardId }, () => {
+      setSelectedHandCardId(null);
+      setDiscardDrawMode(false);
+    });
+  };
+
+  const handlePlayDrug = (cardId, targetDisorderInstanceId) => {
+    emitGameAction('game:playDrug', { cardId, targetDisorderInstanceId }, () => {
+      setSelectedHandCardId(null);
+      setDiscardDrawMode(false);
+    });
+  };
+
+  const handlePlayTherapy = (cardId, targetDisorderInstanceId) => {
+    emitGameAction('game:playTherapy', { cardId, targetDisorderInstanceId }, () => {
+      setSelectedHandCardId(null);
+      setDiscardDrawMode(false);
+    });
+  };
+
+  const handlePlayEpisode = (cardId, targetPlayerId) => {
+    emitGameAction('game:playEpisode', { cardId, targetPlayerId }, () => {
+      setSelectedHandCardId(null);
+      setDiscardDrawMode(false);
+    });
+  };
+
+  const handlePlayRelapse = (cardId, targetPlayerId, targetDisorderInstanceId) => {
+    emitGameAction(
+      'game:playRelapse',
+      { cardId, targetPlayerId, targetDisorderInstanceId },
+      () => {
+        setSelectedHandCardId(null);
+        setDiscardDrawMode(false);
+      }
+    );
+  };
+
+  const handlePlayMisdiagnosis = (
+    cardId,
+    myDisorderInstanceId,
+    targetPlayerId,
+    targetDisorderInstanceId
+  ) => {
+    emitGameAction(
+      'game:playMisdiagnosis',
+      { cardId, myDisorderInstanceId, targetPlayerId, targetDisorderInstanceId },
+      () => {
+        setSelectedHandCardId(null);
+        setDiscardDrawMode(false);
+      }
+    );
+  };
+
+  const handleEndTurnClick = () => {
+    if (!isMyTurn) return;
+    unlockAudioEngine();
+    const maxHand = game?.maxHandSize || 6;
+    if (myHand.length > maxHand) {
+      setManualEndTurnDiscardOpen(true);
+      return;
+    }
+    emitGameAction('game:endTurn', {}, () => {
+      setDiscardDrawMode(false);
+      setSelectedHandCardId(null);
+    });
+  };
+
+  const handleConfirmOverflowDiscard = (cardIds) => {
+    if (game?.phase === 'DISCARD_LIMIT') {
+      emitGameAction('game:discardExcess', { cardIds }, () => {
+        setManualEndTurnDiscardOpen(false);
+      });
+    } else {
+      emitGameAction('game:endTurn', { discardCardIds: cardIds }, () => {
+        setManualEndTurnDiscardOpen(false);
+        setDiscardDrawMode(false);
+      });
+    }
+  };
+
+  if (!game) {
+    return (
+      <div className="h-[100dvh] w-[100dvw] apothecary-table flex flex-col items-center justify-center gap-3 text-[#A5AED6] text-xs font-bold">
+        <RefreshCw className="w-6 h-6 animate-spin text-[#2EC4B6]" />
+        <span>กำลังสับไพ่และจัดโต๊ะบอร์ดเกม...</span>
+      </div>
+    );
+  }
+
+  const maxHandSize = game.maxHandSize || 6;
+  const isServerDiscardLimit = isMyTurn && game.phase === 'DISCARD_LIMIT';
+  const showOverflowModal =
+    (isServerDiscardLimit || manualEndTurnDiscardOpen) && myHand.length > maxHandSize;
+
+  const isReactionCoolingDown = reactionCooldownMs > 0;
+  const cooldownCircleR = 16;
+  const cooldownCircumference = 2 * Math.PI * cooldownCircleR;
+  const cooldownOffset =
+    cooldownCircumference *
+    (1 - Math.min(1, Math.max(0, reactionCooldownMs / REACTION_COOLDOWN_MS)));
+
+  return (
+    <div
+      ref={boardContainerRef}
+      className="h-[100dvh] w-[100dvw] apothecary-table overflow-hidden relative"
+    >
+      {/* Wrapper ชั้นในสำหรับทำ Screen Shake และเว้นระยะ Safe Area ซ้าย-ขวา */}
+      <motion.div
+        animate={
+          isShaking
+            ? {
+                x: [0, -7, 7, -5, 5, -2, 0],
+                y: [0, 3, -3, 2, -1, 0],
+              }
+            : { x: 0, y: 0 }
+        }
+        transition={{ duration: 0.36, ease: 'easeInOut' }}
+        className="w-full h-full safe-landscape-pad flex flex-col justify-between overflow-hidden"
+      >
+        {/* ============================================================
+            1. แถวบน (~18%): Opponents Bar + มุมขวาบนปุ่มไอคอนระบบ
+           ============================================================ */}
+        <OpponentsBar
+          opponents={opponents}
+          roomCode={room.code}
+          isHost={isHost}
+          isConnected={isConnected}
+          soundEnabled={soundEnabled}
+          onToggleSound={handleToggleMasterSound}
+          onOpenRules={onOpenRules}
+          onOpenCards={onOpenCards}
+          onReturnToLobby={onReturnToLobby}
+          onRequestLeave={() => setConfirmLeaveOpen(true)}
+        />
+
+        {/* ============================================================
+            2. โซนกลาง (~42%) แบ่งซ้าย-ขวา:
+               ซ้าย (~35%): กองจั่ว, กองทิ้ง, ป้ายเทิร์น + Action 2 ดวง, Live Log
+               ขวา (~65%): แถว "โรคของฉัน" เรียงแนวนอนชัดเจน
+           ============================================================ */}
+        <div className="h-[42%] min-h-0 w-full flex items-stretch gap-2.5 py-0.5">
+          {/* ฝั่งซ้าย (~35%) */}
+          <TableCenter
+            game={game}
+            myPlayerId={myPlayerId}
+            isSubmitting={isSubmitting}
+            onDrawCard={handleDrawCard}
+          />
+
+          {/* ฝั่งขวา (~65%): แถว "โรคของฉัน" */}
+          <div
+            data-reaction-anchor={myPlayerId}
+            className="flex-1 min-w-0 h-full rounded-2xl bg-[#1A1E38]/90 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] px-3 py-1.5 flex flex-col justify-between relative overflow-hidden"
+          >
+            {/* ข้อความลอย "+1 โรคใหม่!" */}
+            <AnimatePresence>
+              {plusOneAlert && (
+                <motion.div
+                  key={plusOneAlert.key}
+                  initial={{ opacity: 0, y: 8, scale: 0.75 }}
+                  animate={{
+                    opacity: [0, 1, 1, 0],
+                    y: [6, -4, -14, -22],
+                    scale: [0.8, 1.06, 1, 0.95],
+                  }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 1.15, ease: 'easeOut' }}
+                  className="absolute top-1.5 right-3 z-40 pointer-events-none px-3 py-0.5 rounded-full bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] text-white font-extrabold text-xs"
+                >
+                  {plusOneAlert.text}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span className="text-xs font-extrabold text-white">
+                  โรคของฉัน ({me?.disorders?.length || 0})
+                </span>
+                {me?.statusEffects?.map((eff) => (
+                  <span
+                    key={eff}
+                    className={`inline-flex items-center gap-0.5 text-[9px] px-2 py-[1px] rounded-full border ${
+                      STATUS_EFFECT_META[eff]?.colorClass ||
+                      'bg-[#FF5A5F] border-[#0B0D1A] text-white'
+                    }`}
+                  >
+                    <Ban className="w-2.5 h-2.5" />
+                    {STATUS_EFFECT_META[eff]?.shortLabel || eff}
+                  </span>
+                ))}
+              </div>
+              <span className="text-[10px] font-semibold text-[#A5AED6] hidden sm:inline">
+                แตะการ์ดโรคเพื่อขยายดูแบบเคลื่อนไหว
+              </span>
+            </div>
+
+            <div
+              ref={myDisordersRowRef}
+              className="flex-1 min-h-0 flex items-center gap-2.5 overflow-x-auto no-scrollbar py-0.5"
+            >
+              {me?.disorders?.length === 0 ? (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="w-full py-3 rounded-2xl border-2 border-[#0B0D1A] bg-[#2EC4B6] text-[#0B0D1A] text-center text-xs font-extrabold shadow-[0_3px_0_#0B0D1A]"
+                >
+                  ✨ หายดีครบทุกโรคแล้ว!
+                </motion.div>
+              ) : (
+                <AnimatePresence mode="popLayout">
+                  {me?.disorders?.map((disorder) => {
+                    const isNewlySlammed = slammedDisorderId === disorder.instanceId;
+                    return (
+                      <motion.div
+                        key={disorder.instanceId}
+                        layout
+                        initial={
+                          isNewlySlammed
+                            ? { scale: 1.65, y: -28, opacity: 0, rotate: 10 }
+                            : { scale: 0.85, opacity: 0 }
+                        }
+                        animate={{ scale: 1, y: 0, opacity: 1, rotate: 0 }}
+                        exit={{
+                          scale: [1, 1.15, 0.2],
+                          opacity: [1, 1, 0],
+                          y: -12,
+                          filter: ['brightness(1)', 'brightness(2.2)', 'brightness(2.6)'],
+                          transition: { duration: 0.44, ease: 'easeInOut' },
+                        }}
+                        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                        className={`shrink-0 rounded-xl ${
+                          isNewlySlammed ? 'ring-2 ring-[#FFB703]' : ''
+                        }`}
+                      >
+                        <VintageCard
+                          card={disorder}
+                          size="xs"
+                          treatedBy={disorder.treatedBy}
+                          onClick={() => setInspectedMyDisorder(disorder)}
+                        />
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ============================================================
+            3. โซนล่าง (~40%):
+               ตรงกลาง-ซ้าย: แถว "ไพ่ในมือ" เรียงซ้อนเหลื่อม แตะแล้วเด้งยกตัว
+               มุมขวาล่าง: กลุ่มปุ่มลัด ("ทิ้งแล้วจั่ว", "จบเทิร์น", ปุ่มสติกเกอร์แซวเพื่อน)
+           ============================================================ */}
+        <div className="h-[40%] min-h-0 w-full flex items-end justify-between gap-2.5 pt-0.5">
+          {/* ตรงกลาง-ซ้าย: ไพ่ในมือ */}
+          <div className="flex-1 min-w-0 h-full rounded-2xl bg-[#1A1E38]/85 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] px-3 py-1 flex flex-col justify-between overflow-hidden">
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[10.5px] font-extrabold text-[#A5AED6] truncate">
+                ไพ่ในมือ ({myHand.length}/{maxHandSize})
+                {discardDrawMode && (
+                  <strong className="ml-1.5 text-[#FFB703]">
+                    • แตะไพ่ 1 ใบเพื่อทิ้งแล้วจั่วใหม่
+                  </strong>
+                )}
+              </span>
+              {myHand.length > maxHandSize && (
+                <span className="text-[10px] font-extrabold text-[#FFB703] shrink-0">
+                  เกินกำหนด {myHand.length - maxHandSize} ใบ!
+                </span>
+              )}
+            </div>
+
+            <div className="flex-1 min-h-0 flex items-end overflow-x-auto no-scrollbar pt-2 pb-0.5 px-1">
+              {myHand.length === 0 ? (
+                <div className="w-full py-4 text-center text-xs font-bold text-[#A5AED6] border-2 border-dashed border-[#3B4275] rounded-xl my-auto">
+                  ไพ่หมดมือแล้ว — แตะที่กองจั่วเพื่อจั่วไพ่เลย!
+                </div>
+              ) : (
+                <div className="flex items-end mx-auto" style={{ perspective: 750 }}>
+                  <AnimatePresence mode="popLayout">
+                    {myHand.map((card, idx) => {
+                      const isSelected = selectedHandCardId === card.id;
+                      const isPlayable = Boolean(playableMap[card.id]);
+                      const mid = (myHand.length - 1) / 2;
+                      const fanAngle =
+                        myHand.length <= 6 ? (idx - mid) * 1.4 : (idx - mid) * 0.9;
+
+                      return (
+                        <motion.div
+                          key={card.id}
+                          layout="position"
+                          layoutId={`hand_card_${card.id}`}
+                          initial={{ opacity: 0, y: -32, scale: 0.8, rotateY: -85 }}
+                          animate={{
+                            opacity: 1,
+                            y: isSelected ? -10 : isPlayable ? -3 : 0,
+                            rotate: isSelected ? 0 : fanAngle,
+                            rotateY: 0,
+                            scale: isSelected ? 1.05 : 1,
+                          }}
+                          exit={{
+                            opacity: 0,
+                            y: -28,
+                            scale: 0.82,
+                            rotateY: 45,
+                            transition: { duration: 0.22, ease: 'easeIn' },
+                          }}
+                          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                          style={{ zIndex: isSelected ? 40 : idx + 1 }}
+                          className={idx > 0 ? '-ml-2.5 sm:-ml-2' : ''}
+                        >
+                          <VintageCard
+                            card={card}
+                            size="sm"
+                            playable={isPlayable || discardDrawMode}
+                            selected={isSelected}
+                            onClick={() => {
+                              unlockAudioEngine();
+                              setSelectedHandCardId(card.id);
+                            }}
+                          />
+                        </motion.div>
+                      );
+                    })}
+                  </AnimatePresence>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* มุมขวาล่าง: กลุ่มปุ่มลัด (ปุ่มสติกเกอร์แซวเพื่อน + "ทิ้งแล้วจั่ว" + "จบเทิร์น") */}
+          <div className="w-[172px] sm:w-[192px] h-full shrink-0 rounded-2xl bg-[#1A1E38]/90 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-2 flex flex-col justify-between gap-1.5">
+            <div className="flex items-center gap-1.5 flex-1">
+              {/* ปุ่มสติกเกอร์แซวเพื่อน พร้อมตัวนับ Cooldown วงกลม 2.5 วินาที */}
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudioEngine();
+                  setIsReactionTrayOpen((v) => !v);
+                }}
+                title="ส่งสติกเกอร์แซวเพื่อน"
+                className={`relative w-11 h-full min-h-[42px] rounded-xl border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex items-center justify-center shrink-0 transition-all ${
+                  isReactionTrayOpen ? 'bg-[#8338EC]' : 'bg-[#262C52] hover:bg-[#303766]'
+                }`}
+              >
+                {isReactionCoolingDown && (
+                  <svg
+                    viewBox="0 0 40 40"
+                    className="absolute inset-0 w-full h-full -rotate-90 pointer-events-none"
+                  >
+                    <circle
+                      cx="20"
+                      cy="20"
+                      r={cooldownCircleR}
+                      fill="rgba(19, 22, 41, 0.85)"
+                      stroke="rgba(255,255,255,0.15)"
+                      strokeWidth="2.5"
+                    />
+                    <circle
+                      cx="20"
+                      cy="20"
+                      r={cooldownCircleR}
+                      fill="none"
+                      stroke="#2EC4B6"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      strokeDasharray={cooldownCircumference}
+                      strokeDashoffset={cooldownOffset}
+                    />
+                  </svg>
+                )}
+                {isReactionCoolingDown ? (
+                  <span className="relative z-10 font-mono text-[10px] font-extrabold text-[#2EC4B6]">
+                    {(reactionCooldownMs / 1000).toFixed(1)}
+                  </span>
+                ) : (
+                  <SlySmirkIcon className="w-6 h-6" />
+                )}
+              </button>
+
+              {/* ปุ่มลัด "ทิ้งแล้วจั่ว" */}
+              <button
+                type="button"
+                disabled={!isMyTurn || !inActionPhase || !hasActions || hasNoDraw || isSubmitting}
+                onClick={() => {
+                  unlockAudioEngine();
+                  setDiscardDrawMode((v) => !v);
+                }}
+                className={`flex-1 h-full min-h-[42px] px-2 rounded-xl text-xs font-extrabold inline-flex flex-col items-center justify-center leading-tight border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none disabled:opacity-35 disabled:pointer-events-none transition-all ${
+                  discardDrawMode
+                    ? 'bg-[#FFB703] text-[#0B0D1A]'
+                    : 'bg-[#262C52] text-[#FFB703]'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5 mb-0.5" />
+                <span>{discardDrawMode ? 'เลือกไพ่...' : 'ทิ้งแล้วจั่ว'}</span>
+              </button>
+            </div>
+
+            {/* ปุ่มลัด "จบเทิร์น" */}
+            <button
+              type="button"
+              disabled={!isMyTurn || !inActionPhase || isSubmitting}
+              onClick={handleEndTurnClick}
+              className="w-full flex-1 min-h-[44px] rounded-xl bg-[#FF5A5F] hover:brightness-105 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] active:translate-y-1 active:shadow-none text-white text-sm font-extrabold inline-flex items-center justify-center gap-1.5 disabled:opacity-35 disabled:pointer-events-none transition-all"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>จบเทิร์น</span>
+            </button>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* ฉาก Cut-in 1.2 วินาที โชว์การ์ดเคลื่อนไหวกลางจอ */}
+      <DramaticCutIn cutIn={activeCutIn} redFlashActive={redFlashActive} />
+
+      {/* Modal 2 คอลัมน์แสดงการ์ดเคลื่อนไหวและเลือกเป้าหมาย */}
+      <CardActionSheet
+        card={selectedHandCard}
+        game={game}
+        myPlayerId={myPlayerId}
+        forceDiscardDrawMode={discardDrawMode}
+        isSubmitting={isSubmitting}
+        onClose={() => setSelectedHandCardId(null)}
+        onPlayDrug={handlePlayDrug}
+        onPlayTherapy={handlePlayTherapy}
+        onPlayEpisode={handlePlayEpisode}
+        onPlayRelapse={handlePlayRelapse}
+        onPlayMisdiagnosis={handlePlayMisdiagnosis}
+        onDiscardAndDraw={handleDiscardAndDraw}
+      />
+
+      {/* หน้าต่างขยายดูการ์ดโรคของตัวเองแบบเคลื่อนไหว (<AnimatedCardArt />) */}
+      <AnimatePresence>
+        {inspectedMyDisorder && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setInspectedMyDisorder(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ duration: 0.22 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[490px] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 flex flex-row items-center gap-4"
+            >
+              <div className="shrink-0">
+                <VintageCard
+                  card={inspectedMyDisorder}
+                  size="lg"
+                  animated={true}
+                  treatedBy={inspectedMyDisorder.treatedBy}
+                />
+              </div>
+
+              <div className="flex-1 min-w-0 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10.5px] font-extrabold text-[#FFB703]">
+                      โรคบนหน้าตักของคุณ
+                    </span>
+                    <h3 className="text-base font-extrabold text-white">
+                      โรค{inspectedMyDisorder.name}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInspectedMyDisorder(null)}
+                    className="w-8 h-8 rounded-xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex items-center justify-center text-white shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <p className="text-xs text-[#D6DCFA] leading-relaxed">
+                  {inspectedMyDisorder.description}
+                </p>
+
+                <div
+                  className={`w-full py-2 px-3 rounded-xl text-center text-xs font-extrabold border-2 border-[#0B0D1A] ${
+                    inspectedMyDisorder.treatedBy
+                      ? 'bg-[#2EC4B6] text-[#0B0D1A]'
+                      : 'bg-[#FF5A5F] text-white'
+                  }`}
+                >
+                  {inspectedMyDisorder.treatedBy
+                    ? `แปะยาแล้ว: ${inspectedMyDisorder.treatedBy.name}`
+                    : 'ยังป่วยอยู่! หายาหรือจิตบำบัดมารักษาเร็ว'}
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* หน้าต่างปาร์ตี้ช่วงผลข้างเคียง 10 วินาที */}
+      <SideEffectOverlay
+        game={game}
+        myPlayerId={myPlayerId}
+        soundEnabled={soundEnabled}
+        isSubmitting={isSubmitting}
+        onSlapSideEffect={(cardId) => emitGameAction('game:slapSideEffect', { cardId })}
+        onPassSideEffect={() => emitGameAction('game:passSideEffect', {})}
+      />
+
+      {/* ระบบสติกเกอร์และเสียงแซวเพื่อน */}
+      <ReactionSystem
+        boardRef={boardContainerRef}
+        roomCode={room.code}
+        myPlayerId={myPlayerId}
+        soundEnabled={soundEnabled}
+        isTrayOpen={isReactionTrayOpen}
+        onToggleTray={setIsReactionTrayOpen}
+        onCooldownChange={setReactionCooldownMs}
+        onNotify={onNotify}
+      />
+
+      {/* หน้าต่างบังคับเลือกทิ้งไพ่เกิน 6 ใบ */}
+      <DiscardOverflowModal
+        isOpen={showOverflowModal}
+        hand={myHand}
+        maxHandSize={maxHandSize}
+        canCancel={manualEndTurnDiscardOpen && !isServerDiscardLimit}
+        isSubmitting={isSubmitting}
+        onCancel={() => setManualEndTurnDiscardOpen(false)}
+        onConfirmDiscard={handleConfirmOverflowDiscard}
+      />
+
+      {/* หน้าจอจบเกม */}
+      <GameOverModal
+        game={game}
+        isHost={isHost}
+        myPlayerId={myPlayerId}
+        soundEnabled={soundEnabled}
+        isSubmitting={isSubmitting}
+        onPlayAgain={onPlayAgain}
+        onReturnToLobby={onReturnToLobby}
+        onLeaveRoom={onLeaveRoom}
+      />
+
+      {/* ยืนยันออกจากห้อง */}
+      <AnimatePresence>
+        {confirmLeaveOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setConfirmLeaveOpen(false)}
+            className="fixed inset-0 z-[66] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[340px] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 text-center space-y-3"
+            >
+              <h3 className="text-base font-extrabold text-white">ออกจากห้องปาร์ตี้?</h3>
+              <p className="text-xs font-medium text-[#A5AED6]">
+                หากออกตอนนี้ ไพ่ของคุณจะถูกคืนเข้ากองทิ้งและที่นั่งจะถูกลบออกจากเกม
+              </p>
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmLeaveOpen(false)}
+                  className="flex-1 py-2.5 rounded-2xl bg-[#262C52] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] active:translate-y-1 active:shadow-none text-xs font-extrabold text-white transition-all"
+                >
+                  เล่นต่อ!
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmLeaveOpen(false);
+                    onLeaveRoom();
+                  }}
+                  className="flex-1 py-2.5 rounded-2xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] active:translate-y-1 active:shadow-none text-white text-xs font-extrabold transition-all"
+                >
+                  ยืนยันออก
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

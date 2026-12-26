@@ -1,0 +1,281 @@
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, HelpCircle, Pill, Sparkles, Skull, AlertTriangle, Trophy } from 'lucide-react';
+
+const TABS = [
+  { key: 'HOW_TO', label: 'วิธีเล่น' },
+  { key: 'DRUG_TABLE', label: 'ตารางยา & ข้างเคียง' },
+  { key: 'SPECIAL', label: 'กฎพิเศษ & ตัวป่วน' },
+];
+
+const DRUG_REFERENCE = [
+  {
+    drug: 'ยาต้านซึมเศร้า (Antidepressant)',
+    treats: 'ซึมเศร้า',
+    sideEffects: ['นกเขาไม่ขัน', 'คลุ้มคลั่ง', 'คลั่งผอม'],
+  },
+  {
+    drug: 'ยาคลายกังวล (Anxiolytic)',
+    treats: 'วิตกกังวล',
+    sideEffects: ['ซึมเศร้า', 'ตัวสั่น', 'ติดพนัน'],
+  },
+  {
+    drug: 'ยาปรับอารมณ์ (Mood Stabilizer)',
+    treats: 'คลุ้มคลั่ง',
+    sideEffects: ['ตัวสั่น', 'ซึมเศร้า', 'นกเขาไม่ขัน'],
+  },
+  {
+    drug: 'ยาต้านโรคจิต (Antipsychotic)',
+    treats: 'หวาดระแวง',
+    sideEffects: ['ตัวสั่น', 'คลั่งผอม', 'ติดพนัน'],
+  },
+  {
+    drug: 'ยากระตุ้นสมรรถภาพ (PDE5)',
+    treats: 'นกเขาไม่ขัน',
+    sideEffects: ['คลุ้มคลั่ง', 'หวาดระแวง', 'วิตกกังวล'],
+  },
+  {
+    drug: 'ยาระงับอาการสั่น (Beta-Blocker)',
+    treats: 'ตัวสั่น',
+    sideEffects: ['ซึมเศร้า', 'นกเขาไม่ขัน', 'หวาดระแวง'],
+  },
+  {
+    drug: 'ยาต้านฤทธิ์เสพติด (Opioid Antagonist)',
+    treats: 'ติดพนัน',
+    sideEffects: ['วิตกกังวล', 'คลุ้มคลั่ง', 'หวาดระแวง'],
+  },
+];
+
+const EPISODE_REFERENCE = [
+  { disorder: 'ซึมเศร้า', effect: 'ข้ามเทิร์นหน้า' },
+  { disorder: 'ติดพนัน', effect: 'สุ่มทิ้งไพ่ในมือ 2 ใบ' },
+  { disorder: 'วิตกกังวล', effect: 'ทิ้งการ์ดยาในมือทั้งหมด' },
+  { disorder: 'หวาดระแวง', effect: 'ผู้ที่ใช้การ์ดขโมยไพ่สุ่ม 1 ใบ' },
+  { disorder: 'คลุ้มคลั่ง', effect: 'สลับไพ่ทั้งมือกับผู้ที่ใช้การ์ด' },
+  { disorder: 'ตัวสั่น', effect: 'สุ่มทิ้งไพ่ 1 ใบ + ตาหน้าห้ามกินยา' },
+  { disorder: 'คลั่งผอม', effect: 'ตาหน้าห้ามจั่วไพ่' },
+  { disorder: 'นกเขาไม่ขัน', effect: 'ตาหน้าห้ามกินยา' },
+];
+
+export default function RulesGuideModal({ isOpen, onClose }) {
+  const [activeTab, setActiveTab] = useState('HOW_TO');
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={onClose}
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center"
+        >
+          <motion.div
+            initial={{ y: 30, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 30, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[680px] h-[90dvh] rounded-3xl bg-[#181C36] border-[3px] border-[#0B0D1A] flex flex-col overflow-hidden shadow-[0_8px_0_#0B0D1A]"
+          >
+            {/* ส่วนหัว */}
+            <div className="px-4 py-3 border-b-2 border-[#0B0D1A] bg-[#212645] flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-[#FFB703] border-2 border-[#0B0D1A] flex items-center justify-center">
+                  <HelpCircle className="w-4 h-4 text-[#0B0D1A]" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">
+                    คู่มือวิธีเล่น Side Effects
+                  </h3>
+                  <p className="text-[10.5px] text-[#A5AED6]">
+                    กติกาฉบับย่อ • ตารางผลข้างเคียง • การ์ดตัวป่วน
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-9 h-9 rounded-xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-1 active:shadow-none flex items-center justify-center text-white transition-all"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* แท็บเมนู 3 หมวด */}
+            <div className="px-3 py-2.5 bg-[#131629] border-b-2 border-[#0B0D1A] grid grid-cols-3 gap-1.5">
+              {TABS.map((tab) => {
+                const active = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setActiveTab(tab.key)}
+                    className={`py-2 px-1.5 rounded-xl text-[10.5px] sm:text-[11px] font-extrabold border-2 border-[#0B0D1A] transition-all text-center truncate ${
+                      active
+                        ? 'bg-[#FFB703] text-[#0B0D1A] shadow-[0_3px_0_#0B0D1A]'
+                        : 'bg-[#212645] text-[#A5AED6] hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* เนื้อหาแต่ละแท็บ */}
+            <div className="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3 text-xs">
+              {activeTab === 'HOW_TO' && (
+                <>
+                  <div className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-1.5">
+                    <div className="font-extrabold text-[#FFB703] flex items-center gap-1.5 text-sm">
+                      <Trophy className="w-4 h-4" />
+                      <span>เป้าหมายการชนะ</span>
+                    </div>
+                    <p className="text-white leading-relaxed">
+                      เริ่มเกมทุกคนจะมี <strong className="text-[#FF5A5F]">การ์ดโรค</strong>{' '}
+                      วางหงายอยู่ตรงหน้า (2–5 คน แจก 4 ใบ / 6–8 คน แจก 3 ใบ) ใครรักษาโรคจน{' '}
+                      <strong className="text-[#2EC4B6]">
+                        ไม่เหลือโรคที่ยังป่วยอยู่เลยแม้แต่ใบเดียว
+                      </strong>{' '}
+                      เป็นคนแรก ชนะทันที!
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-2">
+                    <div className="font-extrabold text-[#2EC4B6] text-sm">
+                      ใน 1 เทิร์น ทำได้ 2 แอ็กชัน (เลือกซ้ำได้)
+                    </div>
+                    <ul className="space-y-1.5 text-white leading-relaxed list-disc pl-4">
+                      <li>
+                        <strong>จั่วไพ่ 1 ใบ:</strong> แตะที่กองจั่วกลางโต๊ะ
+                      </li>
+                      <li>
+                        <strong>ทิ้งแล้วจั่ว:</strong> ทิ้งไพ่ในมือ 1 ใบเพื่อจั่วใบใหม่ 1 ใบ
+                      </li>
+                      <li>
+                        <strong>กินยา (สีมิ้นต์):</strong> แปะยารักษาโรคที่ตรงกัน แต่จะเปิดช่วงปาร์ตี้ยัดผลข้างเคียง 10 วิ!
+                      </li>
+                      <li>
+                        <strong>จิตบำบัด (สีเหลืองทอง):</strong> ลบโรคทิ้งถาวร ไม่มีผลข้างเคียง!
+                      </li>
+                      <li>
+                        <strong>การ์ดตัวป่วน (สีม่วง):</strong> ฟาดอาการกำเริบ อาการทรุด หรือสลับโรค
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#341B35] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-1.5">
+                    <div className="font-extrabold text-[#FF5A5F] flex items-center gap-1.5 text-sm">
+                      <AlertTriangle className="w-4 h-4" />
+                      <span>ปาร์ตี้ยัดผลข้างเคียง 10 วินาที!</span>
+                    </div>
+                    <p className="text-white leading-relaxed">
+                      ทุกครั้งที่มีคนกินยา เพื่อนคนอื่นจะมีเวลา <strong>10 วินาที</strong>{' '}
+                      หากใครถือการ์ดโรคในมือตรงกับ <em>ผลข้างเคียงของยานั้น</em>{' '}
+                      (และคนกินยายังไม่มีโรคนั้นบนโต๊ะ) ใครกดปุ่ม{' '}
+                      <strong className="text-[#FFB703]">"ยัดโรคนี้เลย!"</strong>{' '}
+                      ทันคนแรก จะยัดโรคใหม่ไปแปะหน้าคนกินยาทันที!
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] p-3 text-[11.5px] text-[#A5AED6] leading-relaxed">
+                    💡 <strong className="text-white">จำกัดไพ่ในมือ:</strong> ตอนจบเทิร์นถือไพ่ได้สูงสุด{' '}
+                    <strong className="text-[#FFB703]">6 ใบ</strong> หากเกินระบบจะให้เลือกทิ้งก่อนจบเทิร์น
+                  </div>
+                </>
+              )}
+
+              {activeTab === 'DRUG_TABLE' && (
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl bg-[#FFB703] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] p-2.5 text-xs font-bold text-[#0B0D1A]">
+                    ⚠️ โรคคลั่งผอม (Anorexia) ไม่มียารักษา ต้องใช้การ์ดจิตบำบัด (Therapy) เท่านั้น!
+                  </div>
+
+                  {DRUG_REFERENCE.map((row) => (
+                    <div
+                      key={row.drug}
+                      className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[#2EC4B6] inline-flex items-center gap-1">
+                          <Pill className="w-3.5 h-3.5 shrink-0" />
+                          <span>{row.drug}</span>
+                        </span>
+                        <span className="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#2EC4B6] text-[#0B0D1A] border border-[#0B0D1A] shrink-0">
+                          แก้: {row.treats}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10.5px] font-bold text-[#A5AED6]">ผลข้างเคียง:</span>
+                        {row.sideEffects.map((se) => (
+                          <span
+                            key={se}
+                            className="text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-[#FF5A5F] text-white border border-[#0B0D1A]"
+                          >
+                            {se}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {activeTab === 'SPECIAL' && (
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-1.5">
+                    <div className="font-extrabold text-[#FFB703] flex items-center gap-1.5 text-sm">
+                      <Sparkles className="w-4 h-4" />
+                      <span>จิตบำบัด (Therapy) & ข้อจำกัด</span>
+                    </div>
+                    <p className="text-white leading-relaxed">
+                      ลบการ์ดโรคลงกองทิ้งถาวรทันที ไม่มีช่วงผลข้างเคียง 10 วินาที และไม่ถูกดึงออกด้วยอาการทรุด{' '}
+                      <strong className="text-[#FFB703]">
+                        (ยกเว้น "โรคตัวสั่น" ห้ามใช้จิตบำบัดเด็ดขาด!)
+                      </strong>
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#291C4A] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-2">
+                    <div className="font-extrabold text-[#C4B5FD] text-sm">การ์ดตัวป่วนสีม่วง</div>
+                    <div className="space-y-1.5 text-white leading-relaxed">
+                      <p>
+                        • <strong className="text-[#FFB703]">อาการทรุด (Relapse):</strong>{' '}
+                        ดึงการ์ดยาที่เพื่อนแปะไว้ออก 1 ใบ ทิ้งลงกองทิ้ง ให้โรคกลับมาป่วยใหม่
+                      </p>
+                      <p>
+                        • <strong className="text-[#FFB703]">วินิจฉัยผิดพลาด (Misdiagnosis):</strong>{' '}
+                        สลับโรคที่ยังไม่แปะยาของเรา 1 ใบ กับของเพื่อน 1 ใบ (ห้ามสลับจนมีโรคซ้ำเดิม)
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-2">
+                    <div className="font-extrabold text-[#FF5A5F] flex items-center gap-1.5 text-sm">
+                      <Skull className="w-4 h-4" />
+                      <span>อาการกำเริบทั้ง 8 โรค</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {EPISODE_REFERENCE.map((ep) => (
+                        <div
+                          key={ep.disorder}
+                          className="px-2.5 py-2 rounded-xl bg-[#131629] border border-[#0B0D1A] flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="font-extrabold text-[#FF5A5F]">โรค{ep.disorder}</span>
+                          <span className="font-semibold text-white text-right">{ep.effect}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
