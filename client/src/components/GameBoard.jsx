@@ -62,6 +62,35 @@ export default function GameBoard({
   const seenEventIdsRef = useRef(new Set());
   const playedShowcaseEventIdRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
+  const submittingRef = useRef(false);
+  const submitFallbackTimerRef = useRef(null);
+  const shakeTimerRef = useRef(null);
+  const flashTimerRef = useRef(null);
+  const slammedTimerRef = useRef(null);
+  const plusOneTimerRef = useRef(null);
+
+  // ล้าง Timer ทั้งหมดเมื่อออกจากกระดานเกม (Unmount) ป้องกัน Memory Leak และ State ค้าง
+  useEffect(() => {
+    return () => {
+      if (submitFallbackTimerRef.current) clearTimeout(submitFallbackTimerRef.current);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      if (slammedTimerRef.current) clearTimeout(slammedTimerRef.current);
+      if (plusOneTimerRef.current) clearTimeout(plusOneTimerRef.current);
+    };
+  }, []);
+
+  // หากการเชื่อมต่อหลุดชั่วคราว ให้ปลดล็อกสถานะปุ่มทันทีเพื่อไม่ให้ปุ่มค้างหลังต่อติดใหม่
+  useEffect(() => {
+    if (!isConnected) {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      if (submitFallbackTimerRef.current) {
+        clearTimeout(submitFallbackTimerRef.current);
+        submitFallbackTimerRef.current = null;
+      }
+    }
+  }, [isConnected]);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -155,7 +184,6 @@ export default function GameBoard({
 
     playedShowcaseEventIdRef.current = currentShowcaseEvent.id;
     const soundOn = soundEnabledRef.current;
-    const timers = [];
 
     if (currentShowcaseEvent.type === 'THERAPY') {
       playTherapySparkleSfx(soundOn);
@@ -163,17 +191,25 @@ export default function GameBoard({
       playHeavyImpactSfx(soundOn);
       setIsShaking(true);
       setRedFlashActive(true);
-      timers.push(setTimeout(() => setIsShaking(false), 380));
-      timers.push(setTimeout(() => setRedFlashActive(false), 520));
+
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => {
+        setIsShaking(false);
+        shakeTimerRef.current = null;
+      }, 380);
+
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => {
+        setRedFlashActive(false);
+        flashTimerRef.current = null;
+      }, 520);
 
       if (currentShowcaseEvent.targetId === myPlayerId) {
         triggerHaptic([55, 35, 90]);
       }
     }
 
-    return () => {
-      timers.forEach((t) => clearTimeout(t));
-    };
+    return undefined;
   }, [currentShowcaseEvent, isSideEffectWindow, myPlayerId]);
 
   // ตรวจจับ Structured Events ใหม่จาก Server เข้าคิว Event Queue + จัดการเสียงกินยา/จั่วไพ่
@@ -254,9 +290,11 @@ export default function GameBoard({
     }
 
     // 3. ตรวจจับกรณีเราโดนเพื่อนยัดโรคใหม่ลงแถว "โรคของฉัน"
-    if (prevMe && currMe && currMe.disorders.length > prevMe.disorders.length) {
-      const prevDisorderIds = new Set(prevMe.disorders.map((d) => d.instanceId));
-      const newlyAdded = currMe.disorders.find((d) => !prevDisorderIds.has(d.instanceId));
+    const prevDisorders = prevMe?.disorders || [];
+    const currDisorders = currMe?.disorders || [];
+    if (prevMe && currMe && currDisorders.length > prevDisorders.length) {
+      const prevDisorderIds = new Set(prevDisorders.map((d) => d.instanceId));
+      const newlyAdded = currDisorders.find((d) => !prevDisorderIds.has(d.instanceId));
       if (newlyAdded) {
         setSlammedDisorderId(newlyAdded.instanceId);
         setPlusOneAlert({
@@ -273,8 +311,17 @@ export default function GameBoard({
           }
         });
 
-        timers.push(setTimeout(() => setSlammedDisorderId(null), 1200));
-        timers.push(setTimeout(() => setPlusOneAlert(null), 2200));
+        if (slammedTimerRef.current) clearTimeout(slammedTimerRef.current);
+        slammedTimerRef.current = setTimeout(() => {
+          setSlammedDisorderId(null);
+          slammedTimerRef.current = null;
+        }, 1200);
+
+        if (plusOneTimerRef.current) clearTimeout(plusOneTimerRef.current);
+        plusOneTimerRef.current = setTimeout(() => {
+          setPlusOneAlert(null);
+          plusOneTimerRef.current = null;
+        }, 2200);
       }
     }
 
@@ -284,15 +331,13 @@ export default function GameBoard({
       const gainedCardInHand = (game.myHand || []).some((c) => !prevHandIds.has(c.id));
       if (gainedCardInHand) {
         playCardDrawSfx(soundOn);
-      } else if (game.discardPileCount > prev.discardPileCount) {
+      } else if ((game.discardPileCount || 0) > (prev.discardPileCount || 0)) {
         playCardDiscardSfx(soundOn);
       }
     }
 
     prevGameSnapshotRef.current = game;
-    return () => {
-      timers.forEach((t) => clearTimeout(t));
-    };
+    return undefined;
   }, [game, myPlayerId]);
 
   const selectedHandCard = useMemo(
@@ -310,13 +355,31 @@ export default function GameBoard({
   }, [myHand, game, myPlayerId]);
 
   const emitGameAction = (eventName, payload = {}, onSuccess) => {
-    if (isSubmitting) return;
+    if (submittingRef.current || isSubmitting) return;
     unlockAudioEngine();
+    submittingRef.current = true;
     setIsSubmitting(true);
+
+    if (submitFallbackTimerRef.current) {
+      clearTimeout(submitFallbackTimerRef.current);
+    }
+    submitFallbackTimerRef.current = setTimeout(() => {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+      submitFallbackTimerRef.current = null;
+    }, 5000);
+
     socket.emit(eventName, payload, (res) => {
+      if (submitFallbackTimerRef.current) {
+        clearTimeout(submitFallbackTimerRef.current);
+        submitFallbackTimerRef.current = null;
+      }
+      submittingRef.current = false;
       setIsSubmitting(false);
       if (!res?.ok) {
-        if (onNotify) onNotify(res?.message || 'ไม่สามารถทำรายการนี้ได้', 'warning');
+        if (onNotify && res?.code !== 'DUPLICATE_RAPID_ACTION') {
+          onNotify(res?.message || 'ไม่สามารถทำรายการนี้ได้', 'warning');
+        }
         return;
       }
       if (onSuccess) onSuccess(res);
@@ -391,10 +454,14 @@ export default function GameBoard({
       setManualEndTurnDiscardOpen(true);
       return;
     }
-    emitGameAction('game:endTurn', {}, () => {
-      setDiscardDrawMode(false);
-      setSelectedHandCardId(null);
-    });
+    emitGameAction(
+      'game:endTurn',
+      { expectedTurnNumber: game?.turnNumber },
+      () => {
+        setDiscardDrawMode(false);
+        setSelectedHandCardId(null);
+      }
+    );
   };
 
   const handleConfirmOverflowDiscard = (cardIds) => {
@@ -403,10 +470,14 @@ export default function GameBoard({
         setManualEndTurnDiscardOpen(false);
       });
     } else {
-      emitGameAction('game:endTurn', { discardCardIds: cardIds }, () => {
-        setManualEndTurnDiscardOpen(false);
-        setDiscardDrawMode(false);
-      });
+      emitGameAction(
+        'game:endTurn',
+        { discardCardIds: cardIds, expectedTurnNumber: game?.turnNumber },
+        () => {
+          setManualEndTurnDiscardOpen(false);
+          setDiscardDrawMode(false);
+        }
+      );
     }
   };
 
@@ -454,7 +525,7 @@ export default function GameBoard({
            ============================================================ */}
         <OpponentsBar
           opponents={opponents}
-          roomCode={room.code}
+          roomCode={room?.code || ''}
           isHost={isHost}
           isConnected={isConnected}
           soundEnabled={soundEnabled}
@@ -868,7 +939,7 @@ export default function GameBoard({
       {/* ระบบสติกเกอร์และเสียงแซวเพื่อน */}
       <ReactionSystem
         boardRef={boardContainerRef}
-        roomCode={room.code}
+        roomCode={room?.code || ''}
         myPlayerId={myPlayerId}
         soundEnabled={soundEnabled}
         isTrayOpen={isReactionTrayOpen}

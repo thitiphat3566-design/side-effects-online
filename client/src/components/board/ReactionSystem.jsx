@@ -79,8 +79,17 @@ export default function ReactionSystem({
   const [remainingCooldownMs, setRemainingCooldownMs] = useState(0);
   const [activeBubbles, setActiveBubbles] = useState([]);
   const bubbleSeqRef = useRef(0);
+  const bubbleTimersRef = useRef(new Map());
   const soundEnabledRef = useRef(soundEnabled);
   const ttsEnabledRef = useRef(ttsEnabled);
+
+  useEffect(() => {
+    const timersMap = bubbleTimersRef.current;
+    return () => {
+      timersMap.forEach((timerId) => clearTimeout(timerId));
+      timersMap.clear();
+    };
+  }, []);
 
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
@@ -175,9 +184,11 @@ export default function ReactionSystem({
 
       setActiveBubbles((prev) => [...prev.slice(-5), newBubble]);
 
-      setTimeout(() => {
+      const timerId = setTimeout(() => {
+        bubbleTimersRef.current.delete(uid);
         setActiveBubbles((prev) => prev.filter((b) => b.uid !== uid));
       }, 2500);
+      bubbleTimersRef.current.set(uid, timerId);
     };
 
     socket.on('receiveReaction', onReceiveReaction);

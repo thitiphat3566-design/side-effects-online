@@ -110,15 +110,26 @@ function clearSideEffectTimer(game) {
 
 export function destroyGame(game) {
   if (!game) return;
+  game.destroyed = true;
   clearSideEffectTimer(game);
+  game.sideEffectWindow = null;
+  game.onAutoStateChange = null;
 }
 
 /**
  * จั่วไพ่ 1 ใบจาก drawPile หากหมดให้นำ discardPile มาสับเป็น drawPile ใหม่อัตโนมัติ
+ * กรณีหมดเกลี้ยงทั้งสองกอง จะไม่ throw error แต่แจ้งเตือนใน log และคืนค่า null อย่างปลอดภัย
  */
-function drawOneCard(game) {
+function drawOneCard(game, { logWhenEmpty = true } = {}) {
   if (game.drawPile.length === 0) {
     if (game.discardPile.length === 0) {
+      if (logWhenEmpty) {
+        addActionLog(
+          game,
+          '⚠️ กองจั่วและกองทิ้งหมดเกลี้ยง! ข้ามการจั่วไพ่โดยอัตโนมัติ',
+          'warning'
+        );
+      }
       return null;
     }
     game.drawPile = shuffleArray(game.discardPile);
@@ -393,6 +404,7 @@ export function createGame(roomPlayers, options = {}) {
       name: rp.name,
       seatIndex: rp.seatIndex,
       seatNumber: rp.seatIndex + 1,
+      connected: rp.connected !== false,
       disorders: dealtDisorders,
       hand: [],
       statusEffects: [],
@@ -496,6 +508,8 @@ export function createGame(roomPlayers, options = {}) {
     seq: instanceSeq,
     logSeq: 0,
     eventSeq: 0,
+    windowSeq: 0,
+    destroyed: false,
     phase: GAME_PHASES.ACTION_PHASE,
     turnNumber: 1,
     turnIndex,
@@ -590,9 +604,19 @@ export function drawCard(game, playerId) {
     };
   }
 
-  const card = drawOneCard(game);
+  const card = drawOneCard(game, { logWhenEmpty: false });
   if (!card) {
-    return { ok: false, code: 'EMPTY_DECK', message: 'ไม่มีไพ่เหลือในกองจั่วและกองทิ้ง' };
+    addActionLog(
+      game,
+      `⚠️ ${player.name} พยายามจั่วไพ่ แต่กองจั่วและกองทิ้งหมดเกลี้ยงแล้ว`,
+      'warning'
+    );
+    return {
+      ok: false,
+      stateChanged: true,
+      code: 'EMPTY_DECK',
+      message: 'ไม่มีไพ่เหลือในกองจั่วและกองทิ้งแล้ว (ไม่เสีย Action)',
+    };
   }
 
   player.hand.push(card);
@@ -774,10 +798,13 @@ export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
 
   const now = Date.now();
   const endsAt = now + game.sideEffectDurationMs;
+  game.windowSeq = (game.windowSeq || 0) + 1;
+  const activeWindowId = `se_win_${game.startedAt}_${game.windowSeq}`;
 
   clearSideEffectTimer(game);
   game.phase = GAME_PHASES.SIDE_EFFECT_WINDOW;
   game.sideEffectWindow = {
+    windowId: activeWindowId,
     drugPlayerId: player.playerId,
     drugPlayerName: player.name,
     drugCard: { ...drugCard },
@@ -806,10 +833,17 @@ export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
     }
   );
 
-  // ตั้งเวลานับถอยหลัง 10 วินาทีบน Server หากครบเวลาให้ปิดช่วง Side Effect อัตโนมัติ
+  // ตั้งเวลานับถอยหลัง 10 วินาทีบน Server พร้อมตรวจ windowId และ destroyed ป้องกัน Timer เก่าข้ามเทิร์น
   game.sideEffectTimer = setTimeout(() => {
+    if (
+      game.destroyed ||
+      game.phase !== GAME_PHASES.SIDE_EFFECT_WINDOW ||
+      game.sideEffectWindow?.windowId !== activeWindowId
+    ) {
+      return;
+    }
     const res = closeSideEffectWindow(game, { reason: 'TIMEOUT' });
-    if (res.ok && game.onAutoStateChange) {
+    if (res.ok && typeof game.onAutoStateChange === 'function') {
       game.onAutoStateChange(game);
     }
   }, game.sideEffectDurationMs);
@@ -837,7 +871,12 @@ export function slapSideEffect(game, slapperPlayerId, cardId) {
   const windowInfo = game.sideEffectWindow;
   if (Date.now() > windowInfo.endsAt) {
     closeSideEffectWindow(game, { reason: 'TIMEOUT' });
-    return { ok: false, code: 'WINDOW_EXPIRED', message: 'หมดเวลาช่วงผลข้างเคียงแล้ว' };
+    return {
+      ok: false,
+      stateChanged: true,
+      code: 'WINDOW_EXPIRED',
+      message: 'หมดเวลาช่วงผลข้างเคียงพอดี!',
+    };
   }
 
   if (slapperPlayerId === windowInfo.drugPlayerId) {
@@ -944,6 +983,11 @@ export function passSideEffect(game, passerPlayerId) {
   }
 
   const windowInfo = game.sideEffectWindow;
+  if (Date.now() > windowInfo.endsAt) {
+    closeSideEffectWindow(game, { reason: 'TIMEOUT' });
+    return { ok: true, windowClosed: true };
+  }
+
   if (passerPlayerId === windowInfo.drugPlayerId) {
     return { ok: false, code: 'DRUG_PLAYER_CANNOT_PASS', message: 'คนกินยาไม่ต้องกดผ่าน' };
   }
@@ -957,12 +1001,15 @@ export function passSideEffect(game, passerPlayerId) {
     windowInfo.passedPlayerIds.push(passerPlayerId);
   }
 
-  const otherPlayers = game.players.filter((p) => p.playerId !== windowInfo.drugPlayerId);
-  const allOthersPassed = otherPlayers.every((p) =>
-    windowInfo.passedPlayerIds.includes(p.playerId)
+  // นับเฉพาะเพื่อนที่ออนไลน์อยู่ เพื่อไม่ให้เกมค้างรอผู้เล่นที่เน็ตหลุดกดผ่าน
+  const onlineOpponents = game.players.filter(
+    (p) => p.playerId !== windowInfo.drugPlayerId && p.connected !== false
   );
+  const allOnlineOpponentsPassed =
+    onlineOpponents.length > 0 &&
+    onlineOpponents.every((p) => windowInfo.passedPlayerIds.includes(p.playerId));
 
-  if (allOthersPassed) {
+  if (allOnlineOpponentsPassed) {
     closeSideEffectWindow(game, { reason: 'ALL_PASSED' });
     return { ok: true, windowClosed: true };
   }
@@ -1462,6 +1509,16 @@ export function playMisdiagnosis(
     };
   }
 
+  // เช็กภาพรวมก่อนว่ามีคู่โรคที่ยังไม่ได้แปะยาและสลับได้โดยไม่ซ้ำเดิมหรือไม่ (หากไม่มี ไม่เสียการ์ดและไม่เสีย Action)
+  const myUntreatedList = player.disorders.filter((d) => d.treatedBy === null);
+  if (myUntreatedList.length === 0) {
+    return {
+      ok: false,
+      code: 'NO_UNTREATED_SELF',
+      message: 'คุณไม่มีโรคที่ยังไม่ได้แปะยาสำหรับนำไปสลับ',
+    };
+  }
+
   const myIdx = player.disorders.findIndex(
     (d) => d.instanceId === myDisorderInstanceId || d.id === myDisorderInstanceId
   );
@@ -1644,9 +1701,26 @@ export function discardExcessCards(game, playerId, cardIdsInput) {
  * Action: endTurn - จบเทิร์นก่อน action หมดได้
  * แต่ถ้าไพ่ในมือเกิน 6 ใบ ต้องบังคับเลือกทิ้งให้เหลือไม่เกิน 6 ใบก่อน
  */
-export function endTurn(game, playerId, optionalDiscardCardIds = null) {
+export function endTurn(
+  game,
+  playerId,
+  optionalDiscardCardIds = null,
+  expectedTurnNumber = null
+) {
   const check = validateTurnActor(game, playerId);
   if (!check.ok) return check;
+
+  // ป้องกันการกดปุ่มจบเทิร์นเบิ้ล 2 ครั้งติดกันแล้วเผลอข้ามเทิร์นถัดไปของตัวเอง (เช่น กรณีห้อง 2 คนที่เพื่อนติด skip_turn)
+  if (
+    typeof expectedTurnNumber === 'number' &&
+    expectedTurnNumber !== game.turnNumber
+  ) {
+    return {
+      ok: false,
+      code: 'STALE_TURN_ACTION',
+      message: 'เทิร์นนี้ถูกดำเนินการไปแล้ว',
+    };
+  }
 
   const { player } = check;
 
@@ -1662,11 +1736,11 @@ export function endTurn(game, playerId, optionalDiscardCardIds = null) {
 
   if (player.hand.length > MAX_HAND_SIZE) {
     const mustDiscardCount = player.hand.length - MAX_HAND_SIZE;
-    if (game.actionsLeft <= 0) {
-      game.phase = GAME_PHASES.DISCARD_LIMIT;
-    }
+    game.actionsLeft = 0;
+    game.phase = GAME_PHASES.DISCARD_LIMIT;
     return {
       ok: false,
+      stateChanged: true,
       code: 'HAND_LIMIT_EXCEEDED',
       mustDiscardCount,
       message: `ไพ่ในมือเกิน ${MAX_HAND_SIZE} ใบ ต้องเลือกทิ้ง ${mustDiscardCount} ใบก่อนจบเทิร์น`,
@@ -1761,6 +1835,46 @@ export function handlePlayerLeaveGame(game, leavingPlayerId) {
 }
 
 /**
+ * อัปเดตสถานะออนไลน์/ออฟไลน์ของผู้เล่นในเกมเมื่อหลุดหรือเชื่อมต่อกลับ
+ * หากอยู่ในช่วง SIDE_EFFECT_WINDOW และผู้เล่นที่ยังไม่กดผ่านหลุดไป จนคนที่ออนไลน์อยู่กดผ่านครบแล้ว ให้ปิดหน้าต่างทันทีไม่ค้างรอ
+ */
+export function handlePlayerConnectionChange(game, playerId, isConnected) {
+  if (!game || game.destroyed || game.phase === GAME_PHASES.GAME_OVER) {
+    return { windowAutoClosed: false };
+  }
+
+  const gp = findPlayer(game, playerId);
+  if (gp) {
+    gp.connected = Boolean(isConnected);
+  }
+
+  if (
+    !isConnected &&
+    game.phase === GAME_PHASES.SIDE_EFFECT_WINDOW &&
+    game.sideEffectWindow &&
+    playerId !== game.sideEffectWindow.drugPlayerId
+  ) {
+    const win = game.sideEffectWindow;
+    const onlineOpponents = game.players.filter(
+      (p) => p.playerId !== win.drugPlayerId && p.connected !== false
+    );
+    if (
+      onlineOpponents.length > 0 &&
+      onlineOpponents.every((p) => win.passedPlayerIds.includes(p.playerId))
+    ) {
+      closeSideEffectWindow(game, { reason: 'ALL_PASSED' });
+      return { windowAutoClosed: true };
+    }
+    if (onlineOpponents.length === 0 && win.passedPlayerIds.length > 0) {
+      closeSideEffectWindow(game, { reason: 'ALL_PASSED' });
+      return { windowAutoClosed: true };
+    }
+  }
+
+  return { windowAutoClosed: false };
+}
+
+/**
  * สร้าง View ของ Game State แบบ Server-Authoritative สำหรับผู้เล่นแต่ละคนแยกตาม Socket
  * - ส่งไพ่ในมือ (myHand) เฉพาะของ viewerPlayerId เท่านั้น
  * - ผู้เล่นคนอื่นจะเห็นแค่ handCount (จำนวนไพ่ในมือ)
@@ -1797,7 +1911,16 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
             .map((c) => c.id)
         : [];
 
+    const nowMs = Date.now();
+    const onlineOpponents = game.players.filter(
+      (p) => p.playerId !== win.drugPlayerId && p.connected !== false
+    );
+    const passedOnlineCount = onlineOpponents.filter((p) =>
+      win.passedPlayerIds.includes(p.playerId)
+    ).length;
+
     sideEffectView = {
+      windowId: win.windowId || null,
       drugPlayerId: win.drugPlayerId,
       drugPlayerName: win.drugPlayerName,
       drugCard: win.drugCard,
@@ -1807,8 +1930,12 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
       targetDisorderKey: win.targetDisorderKey || win.drugCard?.treats || '',
       startedAt: win.startedAt,
       endsAt: win.endsAt,
+      serverNow: nowMs,
+      remainingMs: Math.max(0, win.endsAt - nowMs),
       durationMs: win.durationMs,
       passedPlayerIds: [...win.passedPlayerIds],
+      onlineOpponentCount: onlineOpponents.length,
+      passedOnlineCount,
       eligibleDisorderKeys,
       hasViewerPassed: win.passedPlayerIds.includes(viewerPlayerId),
       canSlapCardIds,

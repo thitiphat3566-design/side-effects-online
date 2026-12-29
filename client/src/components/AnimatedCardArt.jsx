@@ -256,9 +256,9 @@ export default function AnimatedCardArt({
       {/* 2. depression: เม็ดฝนตกในกรอบการ์ด + หมอกครึ้ม */}
       {profile === 'depression' && (
         <div className="absolute inset-0 z-10 bg-gradient-to-b from-[#1E293B]/45 via-transparent to-transparent">
-          {RAIN_DROPS.map((drop, i) => (
+          {RAIN_DROPS.map((drop) => (
             <span
-              key={i}
+              key={drop.left}
               style={{
                 left: drop.left,
                 height: drop.height,

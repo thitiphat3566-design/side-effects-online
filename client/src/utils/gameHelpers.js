@@ -130,7 +130,7 @@ export function canSwapDisorderPair(me, myDisorder, opponent, theirDisorder) {
   }
 
   const myOtherKeys = new Set(
-    me.disorders
+    (me.disorders || [])
       .filter((d) => d.instanceId !== myDisorder.instanceId)
       .map((d) => d.disorderKey)
   );
@@ -142,7 +142,7 @@ export function canSwapDisorderPair(me, myDisorder, opponent, theirDisorder) {
   }
 
   const theirOtherKeys = new Set(
-    opponent.disorders
+    (opponent.disorders || [])
       .filter((d) => d.instanceId !== theirDisorder.instanceId)
       .map((d) => d.disorderKey)
   );
@@ -164,8 +164,9 @@ export function evaluateCardPlayability(card, game, myPlayerId) {
     return { playable: false, reason: 'กำลังโหลดข้อมูลเกม' };
   }
 
-  const me = game.players.find((p) => p.playerId === myPlayerId);
-  const opponents = game.players.filter((p) => p.playerId !== myPlayerId);
+  const players = game.players || [];
+  const me = players.find((p) => p.playerId === myPlayerId);
+  const opponents = players.filter((p) => p.playerId !== myPlayerId);
   const isMyTurn = game.currentTurnPlayerId === myPlayerId;
 
   if (card.type === 'DISORDER') {
@@ -220,7 +221,7 @@ export function evaluateCardPlayability(card, game, myPlayerId) {
 
     case 'EPISODE': {
       const validOpponents = opponents.filter((opp) =>
-        opp.disorders.some(
+        (opp.disorders || []).some(
           (d) => d.disorderKey === card.targetDisorder && d.treatedBy === null
         )
       );
@@ -237,7 +238,7 @@ export function evaluateCardPlayability(card, game, myPlayerId) {
     case 'RELAPSE': {
       const validTreatedTargets = [];
       for (const opp of opponents) {
-        for (const d of opp.disorders) {
+        for (const d of opp.disorders || []) {
           if (d.treatedBy !== null) {
             validTreatedTargets.push({ opponent: opp, disorder: d });
           }
@@ -260,7 +261,7 @@ export function evaluateCardPlayability(card, game, myPlayerId) {
       const validPairs = [];
       for (const myD of myUntreated) {
         for (const opp of opponents) {
-          for (const oppD of opp.disorders) {
+          for (const oppD of opp.disorders || []) {
             if (oppD.treatedBy === null) {
               const check = canSwapDisorderPair(me, myD, opp, oppD);
               if (check.valid) {

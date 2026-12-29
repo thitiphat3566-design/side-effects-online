@@ -116,12 +116,12 @@ export default function OpponentsBar({
 
                 {/* แถวชิปโรคหน้าโต๊ะเพื่อน */}
                 <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {opp.disorders.length === 0 ? (
+                  {(opp.disorders || []).length === 0 ? (
                     <span className="text-[9px] font-extrabold text-[#2EC4B6]">
                       ✨ หายดีครบ!
                     </span>
                   ) : (
-                    opp.disorders.map((d) => {
+                    (opp.disorders || []).map((d) => {
                       const isTreated = Boolean(d.treatedBy);
                       return (
                         <div
@@ -252,8 +252,8 @@ export default function OpponentsBar({
                       </span>
                     </h3>
                     <p className="text-[11px] font-medium text-[#A5AED6]">
-                      ถือไพ่ในมือ {inspectedOpponent.handCount} ใบ • โรคบนโต๊ะ{' '}
-                      {inspectedOpponent.disorders.length} ใบ
+                      ถือไพ่ในมือ {inspectedOpponent.handCount ?? 0} ใบ • โรคบนโต๊ะ{' '}
+                      {(inspectedOpponent.disorders || []).length} ใบ
                     </p>
                   </div>
                 </div>
@@ -286,7 +286,7 @@ export default function OpponentsBar({
               )}
 
               <div className="flex items-center justify-center gap-3 flex-wrap py-1">
-                {inspectedOpponent.disorders.map((d) => (
+                {(inspectedOpponent.disorders || []).map((d) => (
                   <div key={d.instanceId} className="flex flex-col items-center gap-1">
                     <VintageCard
                       card={d}

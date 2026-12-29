@@ -3,6 +3,7 @@ import {
   createGame,
   destroyGame,
   handlePlayerLeaveGame,
+  handlePlayerConnectionChange,
 } from '../game/gameEngine.js';
 
 // เก็บ State ของห้องทั้งหมดไว้ใน RAM ด้วย Map
@@ -189,6 +190,9 @@ export function joinRoom({ roomCode, playerId, playerName, socketId }) {
     if (cleanName && room.status === 'WAITING') {
       existingPlayer.name = cleanName;
     }
+    if (room.game) {
+      handlePlayerConnectionChange(room.game, playerId, true);
+    }
     room.updatedAt = Date.now();
     return { ok: true, room, reconnected: true, affectedOldRooms: [] };
   }
@@ -247,6 +251,9 @@ export function reconnectPlayer({ roomCode, playerId, socketId }) {
   existingPlayer.socketId = socketId;
   existingPlayer.connected = true;
   existingPlayer.disconnectedAt = null;
+  if (room.game) {
+    handlePlayerConnectionChange(room.game, playerId, true);
+  }
   room.updatedAt = Date.now();
 
   return {
@@ -302,7 +309,26 @@ export function handleSocketDisconnect(socketId) {
       player.socketId = null;
       player.disconnectedAt = Date.now();
       room.updatedAt = Date.now();
-      updatedRooms.push({ room, player });
+
+      // หาก Host หลุดการเชื่อมต่อ ให้โอนสิทธิ์ Host ไปให้ผู้เล่นที่ยังออนไลน์คนถัดไปอัตโนมัติ
+      let newHost = null;
+      if (room.hostId === player.playerId) {
+        const sorted = [...room.players].sort((a, b) => a.seatIndex - b.seatIndex);
+        const nextOnlineHost = sorted.find(
+          (p) => p.connected && p.playerId !== player.playerId
+        );
+        if (nextOnlineHost) {
+          room.hostId = nextOnlineHost.playerId;
+          newHost = nextOnlineHost;
+        }
+      }
+
+      // ซิงค์สถานะออฟไลน์เข้า Game Engine เพื่อไม่ให้ช่วง SIDE_EFFECT_WINDOW ค้างรอคนหลุดกดผ่าน
+      if (room.game) {
+        handlePlayerConnectionChange(room.game, player.playerId, false);
+      }
+
+      updatedRooms.push({ room, player, newHost });
     }
   }
 

@@ -58,25 +58,25 @@ export default function CardActionSheet({
     setSelectedTargetDisorderId('');
 
     if (card.type === 'DRUG') {
-      const match = me.disorders.find(
+      const match = (me.disorders || []).find(
         (d) => d.disorderKey === card.treats && d.treatedBy === null
       );
       if (match) setSelectedMyDisorderId(match.instanceId);
     } else if (card.type === 'THERAPY') {
-      const valid = me.disorders.find(
+      const valid = (me.disorders || []).find(
         (d) => d.disorderKey !== 'tremors' && d.canTherapy !== false
       );
       if (valid) setSelectedMyDisorderId(valid.instanceId);
     } else if (card.type === 'EPISODE') {
       const validOpp = opponents.find((opp) =>
-        opp.disorders.some(
+        (opp.disorders || []).some(
           (d) => d.disorderKey === card.targetDisorder && d.treatedBy === null
         )
       );
       if (validOpp) setSelectedTargetPlayerId(validOpp.playerId);
     } else if (card.type === 'RELAPSE') {
       for (const opp of opponents) {
-        const treated = opp.disorders.find((d) => d.treatedBy !== null);
+        const treated = (opp.disorders || []).find((d) => d.treatedBy !== null);
         if (treated) {
           setSelectedTargetPlayerId(opp.playerId);
           setSelectedTargetDisorderId(treated.instanceId);
@@ -84,7 +84,7 @@ export default function CardActionSheet({
         }
       }
     } else if (card.type === 'MISDIAGNOSIS') {
-      const firstUntreated = me.disorders.find((d) => d.treatedBy === null);
+      const firstUntreated = (me.disorders || []).find((d) => d.treatedBy === null);
       if (firstUntreated) {
         setSelectedMyDisorderId(firstUntreated.instanceId);
       }
@@ -170,7 +170,7 @@ export default function CardActionSheet({
                             <span>เลือกโรคของคุณที่จะแปะยารักษา:</span>
                           </div>
                           <div className="grid grid-cols-1 gap-1.5">
-                            {me.disorders
+                            {(me?.disorders || [])
                               .filter(
                                 (d) => d.disorderKey === card.treats && d.treatedBy === null
                               )
@@ -213,7 +213,7 @@ export default function CardActionSheet({
                             <span>เลือกโรคของคุณเพื่อบำบัดถาวร:</span>
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
-                            {me.disorders.map((d) => {
+                            {(me?.disorders || []).map((d) => {
                               const forbidden =
                                 d.disorderKey === 'tremors' || d.canTherapy === false;
                               const active = selectedMyDisorderId === d.instanceId;
@@ -263,7 +263,7 @@ export default function CardActionSheet({
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             {opponents.map((opp) => {
-                              const eligible = opp.disorders.some(
+                              const eligible = (opp.disorders || []).some(
                                 (d) =>
                                   d.disorderKey === card.targetDisorder &&
                                   d.treatedBy === null
@@ -312,7 +312,7 @@ export default function CardActionSheet({
                           </div>
                           <div className="space-y-1.5 max-h-28 overflow-y-auto thin-scroll">
                             {opponents.flatMap((opp) =>
-                              opp.disorders
+                              (opp.disorders || [])
                                 .filter((d) => d.treatedBy !== null)
                                 .map((d) => {
                                   const active =
@@ -373,7 +373,7 @@ export default function CardActionSheet({
                               1) เลือกโรคของคุณ:
                             </div>
                             <div className="flex flex-wrap gap-1">
-                              {me.disorders
+                              {(me?.disorders || [])
                                 .filter((d) => d.treatedBy === null)
                                 .map((d) => {
                                   const active = selectedMyDisorderId === d.instanceId;
@@ -406,7 +406,7 @@ export default function CardActionSheet({
                               </div>
                               <div className="space-y-1 max-h-24 overflow-y-auto thin-scroll">
                                 {opponents.flatMap((opp) =>
-                                  opp.disorders
+                                  (opp.disorders || [])
                                     .filter((d) => d.treatedBy === null)
                                     .map((oppD) => {
                                       const check = canSwapDisorderPair(

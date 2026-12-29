@@ -148,10 +148,11 @@ export default function TableCenter({
   const [showFullLog, setShowFullLog] = useState(false);
   const [logFilter, setLogFilter] = useState('ALL'); // 'ALL' | 'EFFECTS'
 
-  const isMyTurn = game.currentTurnPlayerId === myPlayerId;
-  const me = game.players.find((p) => p.playerId === myPlayerId);
-  const currentTurnPlayer = game.players.find(
-    (p) => p.playerId === game.currentTurnPlayerId
+  const playersList = game?.players || [];
+  const isMyTurn = game?.currentTurnPlayerId === myPlayerId;
+  const me = playersList.find((p) => p.playerId === myPlayerId);
+  const currentTurnPlayer = playersList.find(
+    (p) => p.playerId === game?.currentTurnPlayerId
   );
   const hasNoDraw = me?.statusEffects?.includes('no_draw_next');
   const turnMaxActions = game.turnMaxActions || 2;

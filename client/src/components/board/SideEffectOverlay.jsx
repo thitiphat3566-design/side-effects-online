@@ -16,19 +16,30 @@ export default function SideEffectOverlay({
   const win = game?.phase === 'SIDE_EFFECT_WINDOW' ? game.sideEffectWindow : null;
   const [remainingMs, setRemainingMs] = useState(10000);
   const [selectedSlapCardId, setSelectedSlapCardId] = useState('');
+  const localDeadlineRef = useRef(0);
 
+  // ซิงค์เวลาถอยหลังโดยอิง remainingMs / serverNow จาก Server เพื่อกันนาฬิกามือถือเพี้ยนและรองรับ Reconnect กลางคัน
   useEffect(() => {
     if (!win?.endsAt) return undefined;
 
+    if (typeof win.remainingMs === 'number') {
+      localDeadlineRef.current = Date.now() + Math.max(0, win.remainingMs);
+    } else if (typeof win.serverNow === 'number') {
+      const clockOffset = Date.now() - win.serverNow;
+      localDeadlineRef.current = win.endsAt + clockOffset;
+    } else {
+      localDeadlineRef.current = win.endsAt;
+    }
+
     const updateTimer = () => {
-      const left = Math.max(0, win.endsAt - Date.now());
+      const left = Math.max(0, localDeadlineRef.current - Date.now());
       setRemainingMs(left);
     };
 
     updateTimer();
     const interval = setInterval(updateTimer, 50);
     return () => clearInterval(interval);
-  }, [win?.endsAt]);
+  }, [win?.windowId, win?.endsAt, win?.remainingMs, win?.serverNow]);
 
   const slappableCards = useMemo(() => {
     if (!win || !game?.myHand) return [];
@@ -60,7 +71,7 @@ export default function SideEffectOverlay({
     playHeartbeatPulseSfx(soundRef.current, isUrgent);
     const intervalMs = isUrgent ? 450 : 1000;
     const timer = setInterval(() => {
-      if (win.endsAt - Date.now() > 80) {
+      if (localDeadlineRef.current - Date.now() > 80) {
         playHeartbeatPulseSfx(soundRef.current, isUrgent);
       }
     }, intervalMs);
@@ -74,8 +85,16 @@ export default function SideEffectOverlay({
   const totalDuration = win.durationMs || 10000;
   const progressPct = Math.min(100, Math.max(0, (remainingMs / totalDuration) * 100));
   const secondsText = (remainingMs / 1000).toFixed(1);
-  const totalOpponents = Math.max(1, (game.players?.length || 2) - 1);
-  const passedCount = win.passedPlayerIds?.length || 0;
+  const totalOpponents = Math.max(
+    1,
+    typeof win.onlineOpponentCount === 'number' && win.onlineOpponentCount > 0
+      ? win.onlineOpponentCount
+      : (game.players?.length || 2) - 1
+  );
+  const passedCount =
+    typeof win.passedOnlineCount === 'number'
+      ? win.passedOnlineCount
+      : win.passedPlayerIds?.length || 0;
 
   const treatedDisorderName =
     win.targetDisorderName ||

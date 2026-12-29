@@ -98,8 +98,8 @@ export default function GameOverModal({
   const rankedPlayers = [...(game.players || [])].sort((a, b) => {
     if (a.playerId === game.winner.playerId) return -1;
     if (b.playerId === game.winner.playerId) return 1;
-    const aUntreated = a.disorders.filter((d) => d.treatedBy === null).length;
-    const bUntreated = b.disorders.filter((d) => d.treatedBy === null).length;
+    const aUntreated = (a.disorders || []).filter((d) => d.treatedBy === null).length;
+    const bUntreated = (b.disorders || []).filter((d) => d.treatedBy === null).length;
     return aUntreated - bUntreated;
   });
 
@@ -208,8 +208,9 @@ export default function GameOverModal({
               สรุปจำนวนโรคที่เหลือของผู้เล่นทุกคน
             </div>
             {rankedPlayers.map((p) => {
-              const untreatedCount = p.disorders.filter((d) => d.treatedBy === null).length;
-              const treatedCount = p.disorders.filter((d) => d.treatedBy !== null).length;
+              const disorders = p.disorders || [];
+              const untreatedCount = disorders.filter((d) => d.treatedBy === null).length;
+              const treatedCount = disorders.filter((d) => d.treatedBy !== null).length;
               const isWin = p.playerId === game.winner.playerId;
               return (
                 <div

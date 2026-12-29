@@ -2,27 +2,87 @@ import { REACTIONS_BY_ID } from './reactionsData';
 
 let sharedAudioCtx = null;
 let cachedNoiseBuffer = null;
+let userHasInteracted = false;
+let globalUnlockBound = false;
 
-function getAudioContext() {
+function resumeContextSilently(ctx) {
+  if (!ctx) return;
+  if (ctx.state === 'suspended' || ctx.state === 'interrupted') {
+    ctx.resume().catch(() => {});
+  }
+}
+
+function getAudioContext({ fromUserGesture = false } = {}) {
   if (typeof window === 'undefined') return null;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return null;
 
-  if (!sharedAudioCtx) {
-    sharedAudioCtx = new AudioCtx();
+  if (fromUserGesture) {
+    userHasInteracted = true;
   }
-  if (sharedAudioCtx.state === 'suspended') {
-    sharedAudioCtx.resume().catch(() => {});
+
+  // ป้องกันเบราว์เซอร์มือถือพ่น Console Warning หากมีเสียงจาก Socket ดังขึ้นก่อนผู้ใช้แตะหน้าจอครั้งแรก
+  if (!sharedAudioCtx && !userHasInteracted) {
+    return null;
   }
-  return sharedAudioCtx;
+
+  try {
+    if (!sharedAudioCtx) {
+      sharedAudioCtx = new AudioCtx();
+    }
+    resumeContextSilently(sharedAudioCtx);
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * ปลดล็อก Web Audio บนเบราว์เซอร์มือถือทันทีเมื่อผู้ใช้แตะหน้าจอ
+ * ปลดล็อก Web Audio บนเบราว์เซอร์มือถือ (iOS Safari / Android Chrome) ทันทีเมื่อผู้ใช้แตะหน้าจอครั้งแรก
+ * พร้อมเล่นคลื่นเงียบ 1 เฟรมเพื่อปลุกฮาร์ดแวร์เสียงของ iOS WebKit โดยไม่พ่น error ใน console
  */
 export function unlockAudioEngine() {
-  getAudioContext();
+  const ctx = getAudioContext({ fromUserGesture: true });
+  if (!ctx) return;
+  try {
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+  } catch {
+    // ignore
+  }
 }
+
+function bindGlobalAudioUnlockListeners() {
+  if (typeof window === 'undefined' || globalUnlockBound) return;
+  globalUnlockBound = true;
+
+  const gestureEvents = ['pointerdown', 'touchstart', 'click', 'keydown'];
+
+  const handleFirstGesture = () => {
+    unlockAudioEngine();
+    if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+      gestureEvents.forEach((ev) =>
+        window.removeEventListener(ev, handleFirstGesture, true)
+      );
+    }
+  };
+
+  gestureEvents.forEach((ev) =>
+    window.addEventListener(ev, handleFirstGesture, { capture: true, passive: true })
+  );
+
+  // กู้คืนเสียงอัตโนมัติบน iOS / มือถือ เมื่อสลับแอปกลับมาหน้าเกม
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sharedAudioCtx && userHasInteracted) {
+      resumeContextSilently(sharedAudioCtx);
+    }
+  });
+}
+
+bindGlobalAudioUnlockListeners();
 
 function getNoiseBuffer(ctx) {
   if (cachedNoiseBuffer && cachedNoiseBuffer.sampleRate === ctx.sampleRate) {

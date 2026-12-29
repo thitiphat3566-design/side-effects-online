@@ -33,6 +33,17 @@ export default function App() {
   const [isCardsModalOpen, setIsCardsModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const toastTimerRef = useRef(null);
+  const gameStateRef = useRef(null);
+
+  useEffect(() => {
+    gameStateRef.current = gameState;
+  }, [gameState]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   const showToast = useCallback((message, type = 'info') => {
     if (!message) return;
@@ -100,6 +111,7 @@ export default function App() {
 
     const onDisconnect = () => {
       setIsConnected(false);
+      setIsSubmitting(false);
     };
 
     const onRoomUpdated = (payload) => {
@@ -108,6 +120,12 @@ export default function App() {
         saveRoomCode(payload.room.code);
         if (payload.room.status === 'WAITING') {
           setGameState(null);
+        } else if (payload.room.status === 'PLAYING' && !gameStateRef.current) {
+          socket.emit('game:getState', { roomCode: payload.room.code }, (res) => {
+            if (res?.ok && res.game) {
+              setGameState(res.game);
+            }
+          });
         }
       }
     };

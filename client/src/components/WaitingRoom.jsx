@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Copy,
   Check,
@@ -43,21 +43,34 @@ export default function WaitingRoom({
   onLeaveRoom,
 }) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef(null);
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  if (!room) return null;
+
+  const players = room.players || [];
+  const minPlayers = room.minPlayers || 2;
+  const maxPlayers = room.maxPlayers || 8;
   const isHost = room.hostId === myPlayerId;
-  const playerCount = room.players.length;
-  const canStart = isHost && playerCount >= room.minPlayers;
+  const playerCount = players.length;
+  const canStart = isHost && playerCount >= minPlayers;
 
   const handleCopyCode = async () => {
-    const ok = await copyTextSafe(room.code);
+    const ok = await copyTextSafe(room.code || '');
     if (ok) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
     }
   };
 
-  const seats = Array.from({ length: room.maxPlayers }, (_, seatIndex) => {
-    const occupant = room.players.find((p) => p.seatIndex === seatIndex) || null;
+  const seats = Array.from({ length: maxPlayers }, (_, seatIndex) => {
+    const occupant = players.find((p) => p.seatIndex === seatIndex) || null;
     return {
       seatIndex,
       seatNumber: seatIndex + 1,

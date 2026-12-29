@@ -194,10 +194,30 @@ function registerGameEvent(socket, eventNames, handlerFn) {
         return;
       }
 
+      // ป้องกันการยิงคำสั่งเดิมซ้ำรัวๆ ระดับมิลลิวินาที (Double-Click / Packet Burst Guard)
+      const now = Date.now();
+      const dedupeSignature = `${name}:${JSON.stringify(payload || {})}`;
+      if (
+        socket.data.lastActionSig === dedupeSignature &&
+        now - (socket.data.lastActionAt || 0) < 120
+      ) {
+        if (typeof ack === 'function') {
+          ack({
+            ok: false,
+            code: 'DUPLICATE_RAPID_ACTION',
+            message: 'กำลังประมวลผลคำสั่งก่อนหน้า กรุณารอสักครู่',
+          });
+        }
+        return;
+      }
+      socket.data.lastActionSig = dedupeSignature;
+      socket.data.lastActionAt = now;
+
       const result = handlerFn(ctx, payload || {});
       if (!result.ok) {
-        // กรณีเช่น endTurn ติดเงื่อนไขไพ่เกิน 6 ใบ อาจมีการปรับ phase ก็ซิงค์กลับให้ผู้เล่นได้
-        if (result.code === 'HAND_LIMIT_EXCEEDED') {
+        // กรณีเช่น endTurn ติดเงื่อนไขไพ่เกิน 6 ใบ หรือหมดเวลาช่วง Side Effect พอดี ให้ซิงค์ state ล่าสุดให้ทุกคนทันที
+        if (result.code === 'HAND_LIMIT_EXCEEDED' || result.stateChanged) {
+          ctx.room.updatedAt = Date.now();
           broadcastRoomAndGameState(ctx.room);
         }
         if (typeof ack === 'function') ack(result);
@@ -518,7 +538,8 @@ io.on('connection', (socket) => {
   registerGameEvent(
     socket,
     ['game:endTurn', 'endTurn'],
-    ({ game, playerId }, { discardCardIds }) => endTurn(game, playerId, discardCardIds)
+    ({ game, playerId }, { discardCardIds, expectedTurnNumber }) =>
+      endTurn(game, playerId, discardCardIds, expectedTurnNumber)
   );
 
   registerGameEvent(
@@ -606,12 +627,18 @@ io.on('connection', (socket) => {
   // 10. กรณีเน็ตหลุดหรือรีเฟรชหน้าเว็บ
   socket.on('disconnect', () => {
     const affected = handleSocketDisconnect(socket.id);
-    for (const { room, player } of affected) {
+    for (const { room, player, newHost } of affected) {
       broadcastRoomAndGameState(room);
       io.to(room.code).emit('room:toast', {
         type: 'warning',
         message: `สัญญาณของ ${player.name} ขาดหาย รอการเชื่อมต่อกลับ...`,
       });
+      if (newHost) {
+        io.to(room.code).emit('room:toast', {
+          type: 'mint',
+          message: `สิทธิ์หัวหน้าห้องถูกโอนให้ ${newHost.name} อัตโนมัติ`,
+        });
+      }
     }
   });
 });
