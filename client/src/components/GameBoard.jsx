@@ -262,7 +262,6 @@ export default function GameBoard({
       return undefined;
     }
 
-    const timers = [];
     const soundOn = soundEnabledRef.current;
     const prevMe = prev.players?.find((p) => p.playerId === myPlayerId);
     const currMe = game.players?.find((p) => p.playerId === myPlayerId);
