@@ -43,13 +43,13 @@ export default function DiscardOverflowModal({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+        className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3"
       >
         <motion.div
           initial={{ scale: 0.93, opacity: 0, y: 14 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.93, opacity: 0 }}
-          className="w-full max-w-[640px] max-h-[90dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
+          className="w-full max-w-[min(92dvw,650px)] h-tall:max-w-[min(92dvw,840px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
         >
           <div className="px-4 py-2.5 border-b-2 border-[#0B0D1A] bg-[#252B4D] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
@@ -72,7 +72,7 @@ export default function DiscardOverflowModal({
             )}
           </div>
 
-          <div className="flex-1 overflow-x-auto overflow-y-auto thin-scroll p-3">
+          <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto thin-scroll p-2.5 sm:p-3">
             <div className="flex items-center justify-center gap-2.5 flex-wrap">
               {hand.map((card) => {
                 const isSelected = selectedIds.includes(card.id);

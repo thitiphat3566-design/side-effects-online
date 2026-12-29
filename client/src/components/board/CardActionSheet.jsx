@@ -103,7 +103,7 @@ export default function CardActionSheet({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3"
         >
           <motion.div
             initial={{ scale: 0.9, opacity: 0, y: 16 }}
@@ -111,11 +111,11 @@ export default function CardActionSheet({
             exit={{ scale: 0.92, opacity: 0, y: 12 }}
             transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[670px] max-h-[92dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
+            className="w-full max-w-[min(92dvw,670px)] h-tall:max-w-[min(92dvw,820px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
           >
             {/* หัว Modal */}
-            <div className="py-2 px-4 flex items-center justify-between border-b-2 border-[#0B0D1A] bg-[#252B4D] shrink-0">
-              <span className="text-xs font-extrabold text-[#FFB703]">
+            <div className="py-1.5 sm:py-2 px-3.5 sm:px-4 flex items-center justify-between border-b-2 border-[#0B0D1A] bg-[#252B4D] shrink-0">
+              <span className="text-xs h-tall:text-sm font-extrabold text-[#FFB703] truncate">
                 {forceDiscardDrawMode
                   ? '🔄 โหมดทิ้งไพ่แล้วจั่วใหม่'
                   : `🃏 ${card.name} (${card.nameEn})`}
@@ -123,14 +123,14 @@ export default function CardActionSheet({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex items-center justify-center text-white transition-all"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#FF5A5F] border-2 border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex items-center justify-center text-white transition-all shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* เนื้อหาแบ่งซ้าย (การ์ดเคลื่อนไหว) - ขวา (ตัวเลือกเป้าหมาย) */}
-            <div className="flex-1 min-h-0 flex flex-row gap-4 p-3.5 overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-row gap-3 sm:gap-4 p-2.5 sm:p-3.5 h-tall:p-5 overflow-hidden">
               {/* ซ้าย: การ์ดขนาดใหญ่พร้อมแอนิเมชันมีชีวิต */}
               <div className="shrink-0 flex items-center justify-center">
                 <VintageCard

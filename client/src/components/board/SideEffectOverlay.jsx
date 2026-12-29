@@ -108,7 +108,7 @@ export default function SideEffectOverlay({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-[#131629]/84 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-3 overflow-hidden"
+        className="fixed inset-0 z-60 bg-[#131629]/84 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3 overflow-hidden"
       >
         {/* ขอบจอนีออนเหลือง-แดงกะพริบสไตล์ปาร์ตี้ */}
         <div
@@ -122,7 +122,7 @@ export default function SideEffectOverlay({
           animate={{ scale: 1, opacity: 1, y: 0 }}
           exit={{ scale: 0.92, opacity: 0 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          className="relative z-10 w-full max-w-[680px] max-h-[94dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] overflow-hidden flex flex-col"
+          className="relative z-10 w-full max-w-[min(92dvw,680px)] h-tall:max-w-[min(92dvw,820px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] overflow-hidden flex flex-col"
         >
           {/* แถบเวลานีออนเหลือง-แดงวิ่งถอยหลัง 10 วินาที */}
           <div className="w-full h-3 bg-[#131629] border-b-[2.5px] border-[#0B0D1A] overflow-hidden p-0.5 shrink-0">

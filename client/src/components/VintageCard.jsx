@@ -149,11 +149,12 @@ export default function VintageCard({
   const hasCustomImage = Boolean(imageSrc && !imgFailed && imgLoaded);
 
   const sizeStyles = {
-    deck: 'w-[54px] h-[76px] rounded-xl p-1 border-2 shadow-[0_3px_0_#0B0D1A]',
-    xs: 'w-[68px] h-[96px] rounded-xl p-1 border-2 shadow-[0_3px_0_#0B0D1A]',
-    sm: 'w-[80px] h-[114px] sm:w-[86px] sm:h-[122px] rounded-2xl p-1.5 border-[2.5px] shadow-[0_4px_0_#0B0D1A]',
-    cutin: 'w-[132px] h-[186px] rounded-2xl p-2 border-[3px] shadow-[0_6px_0_#0B0D1A]',
-    lg: 'w-[176px] h-[248px] sm:w-[196px] sm:h-[276px] rounded-3xl p-2.5 border-[3px] shadow-[0_6px_0_#0B0D1A]',
+    deck: 'fluid-card-deck rounded-xl h-tall:rounded-2xl p-1 h-tall:p-1.5 border-2 shadow-[0_3px_0_#0B0D1A]',
+    xs: 'fluid-card-xs rounded-xl h-tall:rounded-2xl p-1 h-tall:p-2 border-2 h-tall:border-[2.5px] shadow-[0_3px_0_#0B0D1A] h-tall:shadow-[0_4px_0_#0B0D1A]',
+    sm: 'fluid-card-sm rounded-xl sm:rounded-2xl h-tall:rounded-3xl p-1 sm:p-1.5 h-tall:p-2.5 border-2 sm:border-[2.5px] h-tall:border-[3px] shadow-[0_3px_0_#0B0D1A] sm:shadow-[0_4px_0_#0B0D1A] h-tall:shadow-[0_5px_0_#0B0D1A]',
+    cutin:
+      'fluid-card-cutin rounded-2xl h-tall:rounded-3xl p-1.5 sm:p-2 h-tall:p-2.5 border-[3px] shadow-[0_6px_0_#0B0D1A]',
+    lg: 'fluid-card-lg rounded-2xl sm:rounded-3xl p-1.5 sm:p-2.5 h-tall:p-3 border-[3px] shadow-[0_6px_0_#0B0D1A]',
   };
 
   const isCompact = size === 'deck' || size === 'xs';
@@ -162,8 +163,8 @@ export default function VintageCard({
   const renderFooterMeta = () => {
     if (size === 'lg') {
       return (
-        <div className="rounded-xl p-2 text-center space-y-1 bg-[#131629]/92 border-2 border-[#0B0D1A]">
-          <p className="text-[10.5px] font-medium text-white leading-snug line-clamp-3">
+        <div className="rounded-xl p-1.5 sm:p-2 h-tall:p-2.5 text-center space-y-1 bg-[#131629]/92 border-2 border-[#0B0D1A]">
+          <p className="text-[9.5px] sm:text-[10.5px] h-tall:text-xs font-medium text-white leading-snug line-clamp-2 sm:line-clamp-3">
             {card.description}
           </p>
 
@@ -172,7 +173,7 @@ export default function VintageCard({
               {card.sideEffects.map((se) => (
                 <span
                   key={se}
-                  className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-[#FF5A5F] text-white border border-[#0B0D1A]"
+                  className="text-[8.5px] sm:text-[9px] h-tall:text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-[#FF5A5F] text-white border border-[#0B0D1A]"
                 >
                   {DISORDER_NAMES_TH[se] || se}
                 </span>
@@ -187,23 +188,23 @@ export default function VintageCard({
       return (
         <div className="text-center">
           {card.type === 'DRUG' ? (
-            <div className="text-[8.5px] font-bold text-[#0B0D1A] bg-[#2EC4B6] rounded-md px-1 py-0.5 truncate border border-[#0B0D1A]">
+            <div className="text-[7.5px] sm:text-[8.5px] h-tall:text-[11px] font-bold text-[#0B0D1A] bg-[#2EC4B6] rounded-md px-1 py-[1px] sm:py-0.5 h-tall:py-1 truncate border border-[#0B0D1A]">
               แก้: {DISORDER_NAMES_TH[card.treats] || card.treats}
             </div>
           ) : card.type === 'EPISODE' ? (
-            <div className="text-[8.5px] font-bold text-white bg-[#8338EC] rounded-md px-1 py-0.5 truncate border border-[#0B0D1A]">
+            <div className="text-[7.5px] sm:text-[8.5px] h-tall:text-[11px] font-bold text-white bg-[#8338EC] rounded-md px-1 py-[1px] sm:py-0.5 h-tall:py-1 truncate border border-[#0B0D1A]">
               เป้า: {DISORDER_NAMES_TH[card.targetDisorder] || card.targetDisorder}
             </div>
           ) : isNoTherapy ? (
-            <div className="text-[8px] font-bold text-[#0B0D1A] bg-[#FFB703] rounded-md px-1 py-0.5 truncate inline-flex items-center gap-0.5 border border-[#0B0D1A]">
-              <Ban className="w-2.5 h-2.5" /> ห้ามบำบัด
+            <div className="text-[7.5px] sm:text-[8px] h-tall:text-[10.5px] font-bold text-[#0B0D1A] bg-[#FFB703] rounded-md px-1 py-[1px] sm:py-0.5 truncate inline-flex items-center gap-0.5 border border-[#0B0D1A]">
+              <Ban className="w-2.5 h-2.5 h-tall:w-3 h-tall:h-3" /> ห้ามบำบัด
             </div>
           ) : isNoDrug ? (
-            <div className="text-[8px] font-bold text-white bg-[#FF5A5F] rounded-md px-1 py-0.5 truncate border border-[#0B0D1A]">
+            <div className="text-[7.5px] sm:text-[8px] h-tall:text-[10.5px] font-bold text-white bg-[#FF5A5F] rounded-md px-1 py-[1px] sm:py-0.5 truncate border border-[#0B0D1A]">
               ต้องบำบัด
             </div>
           ) : (
-            <div className="text-[8px] font-semibold text-[#C5CCF0] truncate">
+            <div className="text-[7.5px] sm:text-[8px] h-tall:text-[10.5px] font-semibold text-[#C5CCF0] truncate">
               {card.nameEn}
             </div>
           )}
@@ -212,7 +213,7 @@ export default function VintageCard({
     }
 
     return (
-      <div className="text-center text-[7.5px] font-bold text-[#D6DCFA] truncate">
+      <div className="text-center text-[7px] sm:text-[7.5px] h-tall:text-[10.5px] font-bold text-[#D6DCFA] truncate">
         {isNoTherapy ? 'ห้ามบำบัด' : isNoDrug ? 'ไร้ยา' : card.nameEn}
       </div>
     );
@@ -302,14 +303,18 @@ export default function VintageCard({
 
       {/* 3. ป้ายหมวดหมู่ด้านบน */}
       <div className="relative z-[12] flex justify-center">
-        {!isCompact && (
+        {(!isCompact || size === 'xs') && (
           <span
             style={{
               backgroundColor: theme.headerBg,
               color: theme.headerText,
             }}
             className={`font-extrabold uppercase tracking-wide leading-none rounded-full border-[1.5px] border-[#0B0D1A] shadow-[0_2px_0_#0B0D1A] ${
-              isLarge ? 'text-[9.5px] px-2.5 py-0.5' : 'text-[7px] px-1.5 py-[1.5px]'
+              size === 'xs'
+                ? 'hidden h-tall:inline-block text-[8.5px] px-2 py-0.5'
+                : isLarge
+                  ? 'text-[8.5px] sm:text-[9.5px] h-tall:text-[11px] px-2 sm:px-2.5 py-0.5'
+                  : 'text-[6.5px] sm:text-[7px] h-tall:text-[9.5px] px-1.5 h-tall:px-2 py-[1px] h-tall:py-0.5'
             }`}
           >
             {theme.badge}
@@ -323,19 +328,19 @@ export default function VintageCard({
           <div
             className={`font-extrabold text-white truncate leading-tight drop-shadow-[0_2px_0_#0B0D1A] ${
               size === 'lg'
-                ? 'text-base'
+                ? 'text-sm sm:text-base h-tall:text-lg'
                 : size === 'cutin'
-                  ? 'text-sm'
+                  ? 'text-xs sm:text-sm h-tall:text-base'
                   : size === 'sm'
-                    ? 'text-[11px] px-0.5'
-                    : 'text-[9px] px-0.5'
+                    ? 'text-[9.5px] sm:text-[10.5px] h-tall:text-sm px-0.5'
+                    : 'text-[8.5px] sm:text-[9px] h-tall:text-xs px-0.5'
             }`}
           >
             {card.name}
           </div>
 
           {isLarge && (
-            <div className="text-[10px] font-semibold text-[#C5CCF0] leading-tight truncate">
+            <div className="text-[9px] sm:text-[10px] h-tall:text-xs font-semibold text-[#C5CCF0] leading-tight truncate">
               {card.nameEn}
             </div>
           )}
@@ -372,17 +377,21 @@ export default function VintageCard({
               animate={{ scale: 1, opacity: 1, rotate: -8 }}
               exit={{ scale: 1.45, opacity: 0, rotate: 8 }}
               transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-              className="px-1.5 py-1 rounded-xl bg-[#2EC4B6] text-[#0B0D1A] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] text-center max-w-[95%]"
+              className="px-1.5 py-1 h-tall:px-2.5 h-tall:py-1.5 rounded-xl bg-[#2EC4B6] text-[#0B0D1A] border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] text-center max-w-[95%]"
             >
-              <div className="inline-flex items-center justify-center gap-0.5 font-extrabold text-[8.5px] leading-none">
-                <Pill className="w-2.5 h-2.5 shrink-0" />
+              <div className="inline-flex items-center justify-center gap-0.5 font-extrabold text-[8px] sm:text-[8.5px] h-tall:text-xs leading-none">
+                <Pill className="w-2.5 h-2.5 h-tall:w-3.5 h-tall:h-3.5 shrink-0" />
                 <span>แปะยาแล้ว!</span>
               </div>
-              {!isCompact && (
-                <div className="text-[7.5px] font-bold text-[#0B0D1A]/85 truncate mt-0.5">
-                  {activeTreatedBy.name}
-                </div>
-              )}
+              <div
+                className={`font-bold text-[#0B0D1A]/85 truncate mt-0.5 ${
+                  isCompact
+                    ? 'hidden h-tall:block text-[9.5px]'
+                    : 'text-[7px] sm:text-[7.5px] h-tall:text-[10.5px]'
+                }`}
+              >
+                {activeTreatedBy.name}
+              </div>
             </motion.div>
           </motion.div>
         )}

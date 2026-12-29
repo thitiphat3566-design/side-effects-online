@@ -50,13 +50,14 @@ export default function PwaInstallButton() {
         type="button"
         onClick={handleInstallClick}
         title="ติดตั้งเกมเป็นแอปเต็มจอบนมือถือ"
-        className="h-8 px-2.5 rounded-xl bg-[#8338EC] hover:brightness-110 text-white border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none inline-flex items-center gap-1 text-xs font-extrabold transition-all shrink-0"
+        className="h-7 sm:h-8 h-tall:h-10 px-2 sm:px-2.5 h-tall:px-3.5 rounded-xl bg-[#8338EC] hover:brightness-110 text-white border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none inline-flex items-center gap-1 text-[11px] sm:text-xs h-tall:text-sm font-extrabold transition-all shrink-0"
       >
-        <Download className="w-3.5 h-3.5" />
-        <span>ติดตั้งลงเครื่อง</span>
+        <Download className="w-3.5 h-3.5 h-tall:w-4 h-tall:h-4" />
+        <span className="hidden sm:inline">ติดตั้งลงเครื่อง</span>
+        <span className="sm:hidden">ติดตั้ง</span>
       </button>
 
-      {/* กล่องแนะนำวิธีเพิ่มลงหน้าจอโฮมสำหรับ iOS Safari (หรือเบราว์เซอร์ที่ยังไม่ยิง prompt อัตโนมัติ) */}
+      {/* กล่องแนะนำวิธีเพิ่มลงหน้าจอโฮมสำหรับ iOS Safari (z-40 Modal ปกติ) */}
       <AnimatePresence>
         {showGuideModal && (
           <motion.div
@@ -64,14 +65,14 @@ export default function PwaInstallButton() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowGuideModal(false)}
-            className="fixed inset-0 z-[110] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+            className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
           >
             <motion.div
               initial={{ scale: 0.9, opacity: 0, y: 14 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.92, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[440px] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 space-y-3"
+              className="w-full max-w-[min(92dvw,440px)] max-h-[90dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 space-y-3"
             >
               <div className="flex items-center justify-between border-b-2 border-[#0B0D1A] pb-2.5">
                 <div className="flex items-center gap-2">

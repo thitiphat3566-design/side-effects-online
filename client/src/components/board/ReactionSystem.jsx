@@ -229,8 +229,8 @@ export default function ReactionSystem({
 
   return (
     <>
-      {/* เลเยอร์ Speech Bubble ลอยขึ้นจากชื่อผู้ส่ง */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-[58]">
+      {/* เลเยอร์ Speech Bubble ลอยขึ้นจากชื่อผู้ส่ง (z-30) */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-30">
         <AnimatePresence>
           {activeBubbles.map((bubble) => (
             <motion.div
@@ -281,11 +281,11 @@ export default function ReactionSystem({
       {isTrayOpen && (
         <div
           onClick={() => onToggleTray(false)}
-          className="fixed inset-0 z-[54] bg-transparent"
+          className="fixed inset-0 z-[34] bg-transparent"
         />
       )}
 
-      {/* ถาดสติกเกอร์ Popover 8 ปุ่ม เด้งเหนือมุมขวาล่าง */}
+      {/* ถาดสติกเกอร์ Popover 8 ปุ่ม เด้งเหนือมุมขวาล่าง (z-[35]) */}
       <AnimatePresence>
         {isTrayOpen && (
           <motion.div
@@ -295,8 +295,9 @@ export default function ReactionSystem({
             transition={{ type: 'spring', stiffness: 360, damping: 26 }}
             style={{
               right: 'max(0.75rem, env(safe-area-inset-right))',
+              bottom: 'max(4.75rem, calc(env(safe-area-inset-bottom) + 4.25rem))',
             }}
-            className="fixed bottom-24 z-[56] w-[360px] max-w-[90vw] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] p-3 shadow-[0_7px_0_#0B0D1A]"
+            className="fixed z-[35] w-full max-w-[min(92dvw,365px)] h-tall:max-w-[min(92dvw,440px)] max-h-[85dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] p-3 shadow-[0_7px_0_#0B0D1A]"
           >
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b-2 border-[#0B0D1A]">
               <span className="text-xs font-extrabold text-[#FFB703]">

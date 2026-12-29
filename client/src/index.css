@@ -3,6 +3,64 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Fluid Card Dimensions (ปรับยืดหยุ่นอัตโนมัติตามความสูงจอจริง 100dvh ตั้งแต่ 360px ถึง 1024px) */
+    --card-deck-w: clamp(46px, 13.2dvh, 106px);
+    --card-deck-h: clamp(64px, 18.6dvh, 150px);
+
+    --card-xs-w: clamp(62px, 18dvh, 138px);
+    --card-xs-h: clamp(88px, 25.4dvh, 194px);
+
+    --card-sm-w: clamp(66px, 18.8dvh, 144px);
+    --card-sm-h: clamp(94px, 26.5dvh, 204px);
+
+    --card-cutin-w: clamp(104px, 29.5dvh, 176px);
+    --card-cutin-h: clamp(146px, 41.5dvh, 248px);
+
+    --card-lg-w: clamp(124px, 36.5dvh, 212px);
+    --card-lg-h: clamp(174px, 51.5dvh, 298px);
+  }
+
+  /* มือถือแนวนอนจอเล็กเตี้ย (เช่น 640x360, 667x375, 812x375) ย่อสัดส่วนให้กระชับ ไม่ล้นกรอบ */
+  @media (max-height: 400px) {
+    :root {
+      --card-deck-w: clamp(44px, 12.6dvh, 52px);
+      --card-deck-h: clamp(62px, 17.8dvh, 74px);
+
+      --card-xs-w: clamp(58px, 16.8dvh, 68px);
+      --card-xs-h: clamp(82px, 23.8dvh, 96px);
+
+      --card-sm-w: clamp(63px, 17.8dvh, 74px);
+      --card-sm-h: clamp(89px, 25.2dvh, 104px);
+
+      --card-cutin-w: clamp(98px, 28dvh, 116px);
+      --card-cutin-h: clamp(138px, 39.5dvh, 164px);
+
+      --card-lg-w: clamp(116px, 34dvh, 140px);
+      --card-lg-h: clamp(164px, 48dvh, 196px);
+    }
+  }
+
+  /* แท็บเล็ตและ iPad แนวนอน (768px - 1024px) ขยายการ์ดเต็มตา สมดุลบนจอใหญ่ */
+  @media (min-height: 650px) {
+    :root {
+      --card-deck-w: clamp(84px, 12.5dvh, 108px);
+      --card-deck-h: clamp(118px, 17.6dvh, 152px);
+
+      --card-xs-w: clamp(108px, 16.2dvh, 140px);
+      --card-xs-h: clamp(152px, 22.8dvh, 196px);
+
+      --card-sm-w: clamp(116px, 17.2dvh, 148px);
+      --card-sm-h: clamp(164px, 24.2dvh, 208px);
+
+      --card-cutin-w: clamp(148px, 22dvh, 180px);
+      --card-cutin-h: clamp(208px, 31dvh, 254px);
+
+      --card-lg-w: clamp(176px, 26dvh, 216px);
+      --card-lg-h: clamp(248px, 36.5dvh, 304px);
+    }
+  }
+
   html,
   body,
   #root {
@@ -20,12 +78,47 @@
   }
 }
 
-/* เว้นระยะ Safe Area ซ้าย-ขวา-บน-ล่าง ป้องกันรูกล้องหน้าหรือแถบระบบบังในโหมดแนวนอน */
+/* คลาสขนาดการ์ดแบบ Fluid Sizing ตามความสูงจอจริง */
+.fluid-card-deck {
+  width: var(--card-deck-w);
+  height: var(--card-deck-h);
+}
+
+.fluid-card-xs {
+  width: var(--card-xs-w);
+  height: var(--card-xs-h);
+}
+
+.fluid-card-sm {
+  width: var(--card-sm-w);
+  height: var(--card-sm-h);
+}
+
+.fluid-card-cutin {
+  width: var(--card-cutin-w);
+  height: var(--card-cutin-h);
+}
+
+.fluid-card-lg {
+  width: var(--card-lg-w);
+  height: var(--card-lg-h);
+}
+
+/* เว้นระยะ Safe Area ครบทั้ง 4 ด้าน (top/right/bottom/left) ป้องกันรูกล้อง Dynamic Island และแถบโฮมล่างบัง */
 .safe-landscape-pad {
-  padding-left: max(0.5rem, env(safe-area-inset-left));
-  padding-right: max(0.5rem, env(safe-area-inset-right));
-  padding-top: max(0.25rem, env(safe-area-inset-top));
-  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  padding-top: max(0.35rem, env(safe-area-inset-top));
+  padding-right: max(0.6rem, env(safe-area-inset-right));
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+  padding-left: max(0.6rem, env(safe-area-inset-left));
+}
+
+@media (min-height: 650px) {
+  .safe-landscape-pad {
+    padding-top: max(0.75rem, env(safe-area-inset-top));
+    padding-right: max(1rem, env(safe-area-inset-right));
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    padding-left: max(1rem, env(safe-area-inset-left));
+  }
 }
 
 /* พื้นหลังหน้า Lobby สไตล์อินดี้บอร์ดเกมสีน้ำเงินกรมท่า + ลายจุด Polka Dot */

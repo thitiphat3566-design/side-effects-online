@@ -294,8 +294,8 @@ export default function App() {
   const isPlaying = room?.status === 'PLAYING';
 
   return (
-    <div className="h-[100dvh] w-[100dvw] overflow-hidden bg-medical-grid relative flex flex-col">
-      {/* หน้าจอเตือนให้หมุนมือถือเป็นแนวนอนเมื่อถือแนวตั้ง */}
+    <div className="h-dvh w-dvw min-h-0 min-w-0 overflow-hidden bg-medical-grid relative flex flex-col">
+      {/* หน้าจอเตือนให้หมุนมือถือเป็นแนวนอนเมื่อถือแนวตั้ง (z-100) */}
       <PortraitRotateOverlay />
 
       {!isPlaying && (
@@ -307,11 +307,11 @@ export default function App() {
         />
       )}
 
-      {/* แถบ Toast แจ้งเตือนเหตุการณ์สด */}
+      {/* แถบ Toast แจ้งเตือนเหตุการณ์สด (z-70 ไม่บัง Portrait Overlay) */}
       {toast && (
-        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-[95] pointer-events-none max-w-[85vw]">
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-70 pointer-events-none max-w-[88dvw]">
           <div
-            className={`px-4 py-1.5 rounded-full border-2 border-[#0B0D1A] text-xs font-extrabold shadow-[0_4px_0_#0B0D1A] truncate ${
+            className={`px-4 py-1.5 h-tall:px-5 h-tall:py-2 rounded-full border-2 border-[#0B0D1A] text-xs h-tall:text-sm font-extrabold shadow-[0_4px_0_#0B0D1A] truncate ${
               toast.type === 'mint'
                 ? 'bg-[#2EC4B6] text-[#0B0D1A]'
                 : toast.type === 'warning'
@@ -327,12 +327,14 @@ export default function App() {
       {!room && !isConnected && isWakeScreenVisible ? (
         <ServerWakeUpScreen />
       ) : isReconnectingRoom && !room ? (
-        <div className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-2">
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto safe-landscape-pad flex flex-col items-center justify-center px-6 text-center gap-2">
           <div className="w-12 h-12 rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] flex items-center justify-center">
             <RefreshCw className="w-6 h-6 text-[#2EC4B6] animate-spin" />
           </div>
-          <h2 className="text-sm font-extrabold text-white">กำลังกลับเข้าสู่ที่นั่งเดิม...</h2>
-          <p className="text-xs text-[#A5AED6]">ห้อง {getSavedRoomCode()}</p>
+          <h2 className="text-sm h-tall:text-base font-extrabold text-white">
+            กำลังกลับเข้าสู่ที่นั่งเดิม...
+          </h2>
+          <p className="text-xs h-tall:text-sm text-[#A5AED6]">ห้อง {getSavedRoomCode()}</p>
         </div>
       ) : !room ? (
         <HomeScreen

@@ -60,8 +60,14 @@ export default function CardArchiveModal({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="w-full max-w-[760px] h-[90dvh] bg-[#181C36] border-[3px] border-[#0B0D1A] rounded-3xl flex flex-col overflow-hidden shadow-[0_8px_0_#0B0D1A]">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[min(92dvw,760px)] h-tall:max-w-[min(92dvw,920px)] max-h-[90dvh] overflow-y-auto bg-[#181C36] border-[3px] border-[#0B0D1A] rounded-3xl flex flex-col overflow-hidden shadow-[0_8px_0_#0B0D1A]"
+      >
         {/* ส่วนหัว Modal */}
         <div className="px-4 py-3.5 border-b-2 border-[#0B0D1A] flex items-center justify-between bg-[#212645]">
           <div className="flex items-center gap-2.5">
@@ -116,7 +122,7 @@ export default function CardArchiveModal({ isOpen, onClose }) {
         </div>
 
         {/* รายการการ์ดแบบ 2 คอลัมน์ในแนวนอน */}
-        <div className="flex-1 overflow-y-auto p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start thin-scroll">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start thin-scroll">
           {loading && (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#A5AED6] text-xs font-bold">
               <RefreshCw className="w-6 h-6 animate-spin text-[#2EC4B6]" />

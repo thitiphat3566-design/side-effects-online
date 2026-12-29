@@ -3,6 +3,18 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      screens: {
+        'h-short': { raw: '(max-height: 420px)' },
+        'h-mid': { raw: '(min-height: 421px) and (max-height: 649px)' },
+        'h-tall': { raw: '(min-height: 650px)' },
+      },
+      zIndex: {
+        60: '60',
+        70: '70',
+        80: '80',
+        90: '90',
+        100: '100',
+      },
       fontFamily: {
         sans: ['"Kanit"', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', 'monospace'],

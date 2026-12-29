@@ -101,15 +101,15 @@ export default function RulesGuideModal({ isOpen, onClose }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center"
+          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3"
         >
           <motion.div
-            initial={{ y: 30, opacity: 0 }}
+            initial={{ y: 24, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 30, opacity: 0 }}
+            exit={{ y: 24, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 320, damping: 26 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-[680px] h-[90dvh] rounded-3xl bg-[#181C36] border-[3px] border-[#0B0D1A] flex flex-col overflow-hidden shadow-[0_8px_0_#0B0D1A]"
+            className="w-full max-w-[min(92dvw,680px)] h-tall:max-w-[min(92dvw,820px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#181C36] border-[3px] border-[#0B0D1A] flex flex-col overflow-hidden shadow-[0_8px_0_#0B0D1A]"
           >
             {/* ส่วนหัว */}
             <div className="px-4 py-3 border-b-2 border-[#0B0D1A] bg-[#212645] flex items-center justify-between">
@@ -158,7 +158,7 @@ export default function RulesGuideModal({ isOpen, onClose }) {
             </div>
 
             {/* เนื้อหาแต่ละแท็บ */}
-            <div className="flex-1 overflow-y-auto thin-scroll p-3.5 space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto thin-scroll p-3 sm:p-3.5 space-y-3 text-xs">
               {activeTab === 'HOW_TO' && (
                 <>
                   <div className="rounded-2xl bg-[#212645] border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-3.5 space-y-1.5">

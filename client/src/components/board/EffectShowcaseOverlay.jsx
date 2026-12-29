@@ -177,12 +177,12 @@ export default function EffectShowcaseOverlay({
               boxShadow:
                 'inset 0 0 0 8px #FF5A5F, inset 0 0 60px rgba(255, 90, 95, 0.8)',
             }}
-            className="fixed inset-0 z-[63] pointer-events-none"
+            className="fixed inset-0 z-[49] pointer-events-none"
           />
         )}
       </AnimatePresence>
 
-      {/* ป้าย Cut-in แนวนอน 2 คอลัมน์ พร้อมระบบคิวและ Tap to Dismiss */}
+      {/* ป้าย Cut-in แนวนอน 2 คอลัมน์ พร้อมระบบคิวและ Tap to Dismiss (z-50) */}
       <AnimatePresence mode="wait">
         {visibleEvent && (
           <motion.div
@@ -192,7 +192,7 @@ export default function EffectShowcaseOverlay({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={handleBackdropTap}
-            className={`fixed inset-0 z-[64] bg-[#0B0D1A]/75 backdrop-blur-[3px] flex items-center justify-center p-3 select-none ${
+            className={`fixed inset-0 z-50 bg-[#0B0D1A]/75 backdrop-blur-[3px] flex items-center justify-center p-2.5 sm:p-3 select-none ${
               canDismiss ? 'cursor-pointer' : 'cursor-default'
             }`}
           >
@@ -201,7 +201,7 @@ export default function EffectShowcaseOverlay({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.92, y: -12 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-              className={`w-full max-w-[590px] rounded-3xl ${visual.panelBg} ${visual.outerRing} border-[3.5px] border-[#0B0D1A] shadow-[0_10px_0_#0B0D1A] overflow-hidden flex flex-col`}
+              className={`w-full max-w-[min(92dvw,590px)] h-tall:max-w-[min(92dvw,720px)] max-h-[90dvh] overflow-y-auto thin-scroll rounded-3xl ${visual.panelBg} ${visual.outerRing} border-[3.5px] border-[#0B0D1A] shadow-[0_10px_0_#0B0D1A] flex flex-col`}
             >
               {/* เนื้อหา 2 คอลัมน์ซ้าย-ขวา (เหมาะกับจอมือถือแนวนอน) */}
               <div className="p-3.5 sm:p-4 flex flex-row items-center gap-3.5 sm:gap-4">

@@ -41,11 +41,11 @@ export default function ServerWakeUpScreen() {
     FUNNY_WAKE_TIPS[Math.floor(elapsedSec / 5) % FUNNY_WAKE_TIPS.length];
 
   return (
-    <div className="flex-1 min-h-0 w-full safe-landscape-pad flex items-center justify-center overflow-hidden">
+    <div className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto touch-pan-y safe-landscape-pad flex items-center justify-center">
       <motion.div
         initial={{ scale: 0.94, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        className="w-full max-w-[540px] rounded-3xl bg-[#212645] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-5 flex flex-row items-center gap-4"
+        className="w-full max-w-[min(92dvw,540px)] h-tall:max-w-[640px] rounded-3xl bg-[#212645] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 sm:p-5 h-tall:p-6 flex flex-row items-center gap-4"
       >
         {/* ไอคอนการ์ตูนคุณหมอกาแฟ + เม็ดยากระโดด */}
         <div className="shrink-0 relative w-20 h-20 rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] flex items-center justify-center">

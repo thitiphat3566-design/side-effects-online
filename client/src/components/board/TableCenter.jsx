@@ -253,21 +253,21 @@ export default function TableCenter({
 
   return (
     <>
-      <div className="w-[35%] min-w-[235px] max-w-[340px] h-full rounded-2xl bg-[#1A1E38]/90 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-2 flex flex-col justify-between gap-1 shrink-0 relative">
-        {/* แถวบน: ป้ายเทิร์น + จุดไฟ Action 2 ดวง */}
+      <div className="w-[34%] min-w-[198px] sm:min-w-[232px] max-w-[330px] h-tall:max-w-[420px] h-full min-h-0 rounded-2xl h-tall:rounded-3xl bg-[#1A1E38]/90 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] p-1.5 sm:p-2 h-tall:p-3.5 flex flex-col justify-between gap-1 h-tall:gap-2 shrink-0 relative">
+        {/* แถวบน: ป้ายเทิร์น + จุดไฟ Action */}
         <div
-          className={`rounded-xl px-2.5 py-1 border-2 border-[#0B0D1A] flex items-center justify-between gap-1.5 shrink-0 ${
+          className={`rounded-xl h-tall:rounded-2xl px-2 sm:px-2.5 h-tall:px-3.5 py-0.5 sm:py-1 h-tall:py-2 border-2 border-[#0B0D1A] flex items-center justify-between gap-1.5 shrink-0 ${
             isMyTurn ? 'bg-[#2EC4B6] text-[#0B0D1A]' : 'bg-[#252B4D] text-white'
           }`}
         >
           <div className="min-w-0 flex items-center gap-1">
             {isMyTurn ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0B0D1A] truncate">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="inline-flex items-center gap-1 text-[10.5px] sm:text-[11px] h-tall:text-sm font-extrabold text-[#0B0D1A] truncate">
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 h-tall:w-4 h-tall:h-4 shrink-0" />
                 <span>ตาของคุณ!</span>
               </span>
             ) : (
-              <span className="text-[11px] font-bold text-white truncate">
+              <span className="text-[10.5px] sm:text-[11px] h-tall:text-sm font-bold text-white truncate">
                 ตา: <strong className="text-[#FFB703]">{game.currentTurnPlayerName}</strong>
               </span>
             )}
@@ -329,30 +329,30 @@ export default function TableCenter({
           </div>
         </div>
 
-        {/* แถวกลาง: กองจั่ว (ซ้อนเป็นปึก) & กองทิ้ง (วางเอียง) */}
-        <div className="flex-1 min-h-0 flex items-center justify-center gap-5">
+        {/* แถวกลาง: กองจั่ว (ซ้อนเป็นปึก) & กองทิ้ง (วางเอียง) ปรับขนาด Fluid ตามความสูงจอ */}
+        <div className="flex-1 min-h-0 flex items-center justify-center gap-3 sm:gap-5 h-tall:gap-7">
           {/* กองจั่ว */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 h-tall:gap-3">
             <button
               type="button"
               onClick={() => {
                 if (canTapDraw) onDrawCard();
               }}
               disabled={!canTapDraw}
-              className={`relative w-[54px] h-[76px] focus:outline-none transition-transform ${
+              className={`relative fluid-card-deck focus:outline-none transition-transform shrink-0 ${
                 canTapDraw ? 'cursor-pointer active:translate-y-1' : 'cursor-default'
               }`}
             >
-              <div className="absolute inset-0 translate-x-[4px] translate-y-[4px] rounded-xl bg-[#131629] border-2 border-[#0B0D1A]" />
-              <div className="absolute inset-0 translate-x-[2px] translate-y-[2px] rounded-xl bg-[#252B4D] border-2 border-[#0B0D1A]" />
+              <div className="absolute inset-0 translate-x-[3px] translate-y-[3px] h-tall:translate-x-[5px] h-tall:translate-y-[5px] rounded-xl h-tall:rounded-2xl bg-[#131629] border-2 border-[#0B0D1A]" />
+              <div className="absolute inset-0 translate-x-[1.5px] translate-y-[1.5px] h-tall:translate-x-[2.5px] h-tall:translate-y-[2.5px] rounded-xl h-tall:rounded-2xl bg-[#252B4D] border-2 border-[#0B0D1A]" />
               <div
-                className={`relative w-full h-full rounded-xl overflow-hidden border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] ${
+                className={`relative w-full h-full rounded-xl h-tall:rounded-2xl overflow-hidden border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] ${
                   canTapDraw ? 'ring-2 ring-[#FFB703]' : ''
                 }`}
               >
                 <VintageCardBack />
                 {canTapDraw && (
-                  <div className="absolute inset-x-0.5 bottom-1 py-[1px] rounded bg-[#FFB703] text-[#0B0D1A] border border-[#0B0D1A] font-extrabold text-[8px] text-center">
+                  <div className="absolute inset-x-0.5 bottom-1 py-[1px] h-tall:py-0.5 rounded bg-[#FFB703] text-[#0B0D1A] border border-[#0B0D1A] font-extrabold text-[7.5px] sm:text-[8px] h-tall:text-[10.5px] text-center">
                     แตะจั่ว!
                   </div>
                 )}
@@ -360,19 +360,21 @@ export default function TableCenter({
             </button>
 
             <div className="text-left leading-tight">
-              <div className="text-[9.5px] font-bold text-[#A5AED6]">กองจั่ว</div>
-              <div className="font-mono text-xs font-extrabold text-white">
+              <div className="text-[9px] sm:text-[9.5px] h-tall:text-xs font-bold text-[#A5AED6]">
+                กองจั่ว
+              </div>
+              <div className="font-mono text-xs h-tall:text-base font-extrabold text-white">
                 {game.drawPileCount}
               </div>
             </div>
           </div>
 
           {/* กองทิ้ง */}
-          <div className="flex items-center gap-2">
-            <div className="relative w-[54px] h-[76px] flex items-center justify-center">
-              <div className="absolute inset-0 rounded-xl border-2 border-dashed border-[#3B4275] bg-[#131629]/55 flex items-center justify-center">
+          <div className="flex items-center gap-1.5 sm:gap-2 h-tall:gap-3">
+            <div className="relative fluid-card-deck flex items-center justify-center shrink-0">
+              <div className="absolute inset-0 rounded-xl h-tall:rounded-2xl border-2 border-dashed border-[#3B4275] bg-[#131629]/55 flex items-center justify-center">
                 {!game.topDiscard && (
-                  <span className="text-[8px] font-extrabold text-[#A5AED6]/55">
+                  <span className="text-[8px] h-tall:text-xs font-extrabold text-[#A5AED6]/55">
                     ว่าง
                   </span>
                 )}
@@ -380,7 +382,7 @@ export default function TableCenter({
 
               {game.discardPileCount > 1 && (
                 <div
-                  className="absolute w-[52px] h-[74px] rounded-xl bg-[#252B4D] border-2 border-[#0B0D1A] opacity-75"
+                  className="absolute inset-[1px] rounded-xl h-tall:rounded-2xl bg-[#252B4D] border-2 border-[#0B0D1A] opacity-75"
                   style={{ transform: `rotate(${-discardTilt * 0.8}deg)` }}
                 />
               )}
@@ -389,7 +391,7 @@ export default function TableCenter({
                 {game.topDiscard && (
                   <motion.div
                     key={`${game.topDiscard.id}_${game.discardPileCount}`}
-                    initial={{ scale: 1.18, opacity: 0, rotate: 0, rotateY: 85, y: 18 }}
+                    initial={{ scale: 1.16, opacity: 0, rotate: 0, rotateY: 85, y: 14 }}
                     animate={{ scale: 1, opacity: 1, rotate: discardTilt, rotateY: 0, y: 0 }}
                     transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                     style={{ perspective: 600 }}
@@ -402,8 +404,10 @@ export default function TableCenter({
             </div>
 
             <div className="text-left leading-tight">
-              <div className="text-[9.5px] font-bold text-[#A5AED6]">กองทิ้ง</div>
-              <div className="font-mono text-xs font-extrabold text-white">
+              <div className="text-[9px] sm:text-[9.5px] h-tall:text-xs font-bold text-[#A5AED6]">
+                กองทิ้ง
+              </div>
+              <div className="font-mono text-xs h-tall:text-base font-extrabold text-white">
                 {game.discardPileCount}
               </div>
             </div>
@@ -415,20 +419,20 @@ export default function TableCenter({
           type="button"
           onClick={() => setShowFullLog(true)}
           title="แตะเพื่อดูประวัติเหตุการณ์ทั้งหมด"
-          className="w-full px-2 py-1 rounded-xl bg-[#131629] border-2 border-[#0B0D1A] hover:border-[#FFB703] flex items-center justify-between gap-1.5 text-left transition shrink-0"
+          className="w-full px-2 h-tall:px-3 py-0.5 sm:py-1 h-tall:py-2 rounded-xl h-tall:rounded-2xl bg-[#131629] border-2 border-[#0B0D1A] hover:border-[#FFB703] flex items-center justify-between gap-1.5 text-left transition shrink-0"
         >
           <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-hidden">
-            <ScrollText className="w-3.5 h-3.5 text-[#FFB703] shrink-0" />
+            <ScrollText className="w-3 h-3 sm:w-3.5 sm:h-3.5 h-tall:w-4 h-tall:h-4 text-[#FFB703] shrink-0" />
             {renderCompactFeaturedLog(featuredLiveLog)}
           </div>
-          <span className="inline-flex items-center gap-0.5 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md bg-[#252B4D] text-[#FFB703] shrink-0">
+          <span className="inline-flex items-center gap-0.5 text-[8.5px] sm:text-[9px] h-tall:text-xs font-extrabold px-1.5 h-tall:px-2 py-0.5 rounded-md bg-[#252B4D] text-[#FFB703] shrink-0">
             <span>ประวัติ</span>
-            <ChevronUp className="w-2.5 h-2.5" />
+            <ChevronUp className="w-2.5 h-2.5 h-tall:w-3.5 h-tall:h-3.5" />
           </span>
         </button>
       </div>
 
-      {/* Modal "ประวัติเหตุการณ์ทั้งหมด" เรียงจากใหม่ไปเก่า พร้อมไอคอนและตัวกรอง */}
+      {/* Modal "ประวัติเหตุการณ์ทั้งหมด" (z-40 Modal ปกติ) */}
       <AnimatePresence>
         {showFullLog && (
           <motion.div
@@ -436,14 +440,14 @@ export default function TableCenter({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowFullLog(false)}
-            className="fixed inset-0 z-[70] bg-black/78 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+            className="fixed inset-0 z-40 bg-black/78 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
           >
             <motion.div
               initial={{ scale: 0.92, opacity: 0, y: 10 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={{ scale: 0.92, opacity: 0 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[560px] max-h-[86dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
+              className="w-full max-w-[min(92dvw,560px)] h-tall:max-w-[min(92dvw,720px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
             >
               {/* หัวตาราง + ปุ่มสลับตัวกรอง */}
               <div className="px-4 py-2.5 bg-[#252B4D] border-b-2 border-[#0B0D1A] flex items-center justify-between gap-2 shrink-0">

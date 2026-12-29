@@ -55,7 +55,7 @@ export default function DiscardAndDrawModal({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onCancel}
-        className="fixed inset-0 z-[55] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+        className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3"
       >
         <motion.div
           initial={{ scale: 0.92, opacity: 0, y: 14 }}
@@ -63,7 +63,7 @@ export default function DiscardAndDrawModal({
           exit={{ scale: 0.93, opacity: 0 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[660px] max-h-[90dvh] rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
+          className="w-full max-w-[min(92dvw,660px)] h-tall:max-w-[min(92dvw,840px)] max-h-[90dvh] overflow-y-auto rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] flex flex-col overflow-hidden"
         >
           {/* หัว Modal พร้อมป้ายตัวนับ "เลือกแล้ว X/2 ใบ" */}
           <div className="px-4 py-2.5 border-b-2 border-[#0B0D1A] bg-[#252B4D] flex items-center justify-between gap-2 shrink-0">
@@ -95,7 +95,7 @@ export default function DiscardAndDrawModal({
           </div>
 
           {/* พื้นที่เลือกไพ่ในมือ พร้อมกรอบไฮไลต์และเลขลำดับ 1, 2 */}
-          <div className="flex-1 overflow-x-auto overflow-y-auto thin-scroll p-3.5 space-y-2.5">
+          <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto thin-scroll p-2.5 sm:p-3.5 space-y-2">
             <p className="text-[11px] font-semibold text-[#A5AED6] text-center">
               แตะเลือกไพ่ที่ต้องการทิ้ง <strong className="text-[#FFB703]">1 หรือ 2 ใบ</strong>{' '}
               ระบบจะจั่วไพ่ใบใหม่คืนเท่าจำนวนที่ทิ้ง (เสีย 1 Action)

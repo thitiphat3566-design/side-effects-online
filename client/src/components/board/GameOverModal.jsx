@@ -42,7 +42,7 @@ export default function GameOverModal({
     const fireBurst = (opts) => {
       try {
         confetti({
-          zIndex: 85,
+          zIndex: 45,
           disableForReducedMotion: true,
           colors,
           ...opts,
@@ -105,7 +105,7 @@ export default function GameOverModal({
 
   if (minimized) {
     return (
-      <div className="fixed top-2 left-1/2 -translate-x-1/2 z-40 max-w-[90vw]">
+      <div className="fixed top-2 left-1/2 -translate-x-1/2 z-30 max-w-[90dvw]">
         <button
           type="button"
           onClick={() => setMinimized(false)}
@@ -123,13 +123,13 @@ export default function GameOverModal({
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        className="fixed inset-0 z-[65] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3"
+        className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-3"
       >
         <motion.div
           initial={{ scale: 0.9, opacity: 0, y: 14 }}
           animate={{ scale: 1, opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[650px] max-h-[92dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-4 grid grid-cols-12 gap-4 items-center"
+          className="w-full max-w-[min(92dvw,650px)] h-tall:max-w-[min(92dvw,800px)] max-h-[90dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] shadow-[0_8px_0_#0B0D1A] p-3.5 sm:p-4 h-tall:p-6 grid grid-cols-12 gap-3.5 sm:gap-4 items-center"
         >
           {/* ซ้าย (5 ส่วน): ถ้วยรางวัล + ปุ่มเล่นรอบใหม่ */}
           <div className="col-span-5 flex flex-col items-center text-center gap-2.5">
