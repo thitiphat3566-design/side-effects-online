@@ -18,6 +18,7 @@ const MAX_HAND_SIZE = 6;
 const INITIAL_HAND_SIZE = 4;
 const MAX_ACTION_LOGS = 15;
 const MAX_EFFECT_EVENTS = 15;
+const MAX_FLIGHT_EVENTS = 30;
 const MAX_EVENT_HISTORY = 80;
 const DEFAULT_SIDE_EFFECT_MS = 10000;
 
@@ -99,6 +100,122 @@ function recordShowcaseEvent(
     game.effectEvents = game.effectEvents.slice(-MAX_EFFECT_EVENTS);
   }
   return eventObj;
+}
+
+/**
+ * บันทึกข้อมูลแอนิเมชันการ์ดบินข้ามกระดาน (Flying Card Animation)
+ * แยกเก็บ publicCards (เปิดเผยสาธารณะ) ออกจาก ownerRevealCards (เปิดเผยเฉพาะเจ้าของมือ) เพื่อกันไพ่รั่วไหล 100%
+ */
+function recordCardFlight(
+  game,
+  {
+    actionType,
+    fromAnchorType,
+    fromPlayerId = null,
+    fromDisorderInstanceId = null,
+    toAnchorType,
+    toPlayerId = null,
+    toDisorderInstanceId = null,
+    count = 1,
+    publicCards = null,
+    ownerRevealCards = null,
+    revealToPlayerId = null,
+    delayMs = 0,
+    staggerMs = 85,
+    durationMs = 450,
+    arcSign = 1,
+    highArc = false,
+    impactEffect = null,
+  }
+) {
+  if (!game) return null;
+  const actualCount =
+    Array.isArray(publicCards) && publicCards.length > 0
+      ? publicCards.length
+      : Array.isArray(ownerRevealCards) && ownerRevealCards.length > 0
+        ? ownerRevealCards.length
+        : Math.max(0, Number(count) || 0);
+  if (actualCount <= 0) return null;
+
+  game.flightSeq = (game.flightSeq || 0) + 1;
+  const flightObj = {
+    id: `flt_${game.startedAt || 0}_${game.flightSeq}`,
+    seq: game.flightSeq,
+    timestamp: Date.now(),
+    actionType,
+    fromAnchorType,
+    fromPlayerId,
+    fromDisorderInstanceId,
+    toAnchorType,
+    toPlayerId,
+    toDisorderInstanceId,
+    count: actualCount,
+    publicCards: Array.isArray(publicCards)
+      ? publicCards.map((c) => stripDisorderInstance(c))
+      : null,
+    ownerRevealCards: Array.isArray(ownerRevealCards)
+      ? ownerRevealCards.map((c) => stripDisorderInstance(c))
+      : null,
+    revealToPlayerId,
+    delayMs,
+    staggerMs,
+    durationMs,
+    arcSign,
+    highArc,
+    impactEffect,
+  };
+
+  if (!Array.isArray(game.flightEvents)) {
+    game.flightEvents = [];
+  }
+  game.flightEvents.push(flightObj);
+  if (game.flightEvents.length > MAX_FLIGHT_EVENTS) {
+    game.flightEvents = game.flightEvents.slice(-MAX_FLIGHT_EVENTS);
+  }
+  return flightObj;
+}
+
+/**
+ * แปลงข้อมูลการ์ดบินเฉพาะมุมมองของผู้เล่นแต่ละคน (Server-Authoritative Privacy):
+ * - หากเป็นการ์ดสาธารณะ (เช่น ทิ้งลงกองทิ้ง / กินยา / ยัดโรค / สลับโรค) ส่งหน้าการ์ดจริงให้ทุกคนเห็น
+ * - หากเป็นการจั่วไพ่เข้ามือตัวเอง ส่งหน้าการ์ดพร้อม flipFromBack: true ให้เฉพาะเจ้าของมือนั้น
+ * - หากเป็นไพ่ลับของคนอื่น (เช่น เพื่อนจั่วไพ่ / ขโมยไพ่ / แจกไพ่เริ่มเกม) ส่งเฉพาะ { faceDown: true } เท่านั้น!
+ */
+function serializeFlightForViewer(flight, viewerPlayerId) {
+  let cards;
+  if (Array.isArray(flight.publicCards) && flight.publicCards.length > 0) {
+    cards = flight.publicCards.map((c) => ({
+      ...c,
+      faceDown: false,
+    }));
+  } else if (
+    flight.revealToPlayerId &&
+    flight.revealToPlayerId === viewerPlayerId &&
+    Array.isArray(flight.ownerRevealCards) &&
+    flight.ownerRevealCards.length > 0
+  ) {
+    cards = flight.ownerRevealCards.map((c) => ({
+      ...c,
+      faceDown: false,
+      flipFromBack: true,
+    }));
+  } else {
+    cards = Array.from({ length: flight.count }, () => ({
+      faceDown: true,
+    }));
+  }
+
+  const {
+    publicCards: _pub,
+    ownerRevealCards: _priv,
+    revealToPlayerId: _rev,
+    ...safeFlightMeta
+  } = flight;
+
+  return {
+    ...safeFlightMeta,
+    cards,
+  };
 }
 
 function clearSideEffectTimer(game) {
@@ -508,6 +625,8 @@ export function createGame(roomPlayers, options = {}) {
     seq: instanceSeq,
     logSeq: 0,
     eventSeq: 0,
+    flightSeq: 0,
+    lastBroadcastFlightSeq: 0,
     windowSeq: 0,
     destroyed: false,
     phase: GAME_PHASES.ACTION_PHASE,
@@ -525,9 +644,24 @@ export function createGame(roomPlayers, options = {}) {
     winner: null,
     actionLog: [],
     effectEvents: [],
+    flightEvents: [],
     eventHistory: [],
     startedAt: Date.now(),
   };
+
+  // แอนิเมชันแจกไพ่คว่ำเริ่มเกมจากกองจั่วไปหาผู้เล่นทุกคนคนละ 4 ใบแบบ Stagger
+  players.forEach((gp, pIdx) => {
+    recordCardFlight(game, {
+      actionType: 'START_GAME',
+      fromAnchorType: 'draw-pile',
+      toAnchorType: 'hand',
+      toPlayerId: gp.playerId,
+      count: INITIAL_HAND_SIZE,
+      delayMs: pIdx * 70,
+      staggerMs: Math.max(45, Math.min(95, Math.floor(260 / players.length))),
+      durationMs: 420,
+    });
+  });
 
   const firstPlayer = game.players[game.turnIndex];
   const deckTierLabel =
@@ -621,6 +755,18 @@ export function drawCard(game, playerId) {
 
   player.hand.push(card);
   game.actionsLeft -= 1;
+
+  recordCardFlight(game, {
+    actionType: 'DRAW_CARD',
+    fromAnchorType: 'draw-pile',
+    toAnchorType: 'hand',
+    toPlayerId: player.playerId,
+    count: 1,
+    ownerRevealCards: [card],
+    revealToPlayerId: player.playerId,
+    durationMs: 470,
+  });
+
   addActionLog(game, `${player.name} จั่วไพ่ 1 ใบ`, 'action', {
     eventCategory: 'DRAW',
     actorId: player.playerId,
@@ -713,6 +859,35 @@ export function discardAndDraw(game, playerId, cardIdsInput) {
   const drawnCount = drawnCards.length;
   const discardedNames = discardedCards.map((c) => c.name).join(', ');
 
+  // จังหวะที่ 1: ไพ่หงายพุ่งหมุนจากมือไปลงกองทิ้ง (stagger 0.1s)
+  recordCardFlight(game, {
+    actionType: 'DISCARD_AND_DRAW',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'discard-pile',
+    count: discardCount,
+    publicCards: discardedCards,
+    delayMs: 0,
+    staggerMs: 100,
+    durationMs: 410,
+  });
+
+  // จังหวะที่ 2: ไพ่คว่ำพุ่งจากกองจั่วกลับเข้ามือเท่าจำนวนที่ทิ้ง (พลิกหงายถ้าเป็นเรา)
+  if (drawnCount > 0) {
+    recordCardFlight(game, {
+      actionType: 'DISCARD_AND_DRAW',
+      fromAnchorType: 'draw-pile',
+      toAnchorType: 'hand',
+      toPlayerId: player.playerId,
+      count: drawnCount,
+      ownerRevealCards: drawnCards,
+      revealToPlayerId: player.playerId,
+      delayMs: 250 + (discardCount - 1) * 90,
+      staggerMs: 100,
+      durationMs: 450,
+    });
+  }
+
   addActionLog(
     game,
     `🔄 ${player.name} ทิ้งไพ่ ${discardCount} ใบ (${discardedNames}) แล้วจั่วใหม่ ${drawnCount} ใบ`,
@@ -795,6 +970,19 @@ export function playDrug(game, playerId, cardId, targetDisorderInstanceId) {
   player.hand.splice(handIdx, 1);
   targetDisorder.treatedBy = { ...drugCard };
   game.actionsLeft -= 1;
+
+  recordCardFlight(game, {
+    actionType: 'PLAY_DRUG',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'disorder',
+    toPlayerId: player.playerId,
+    toDisorderInstanceId: targetDisorder.instanceId,
+    count: 1,
+    publicCards: [drugCard],
+    durationMs: 430,
+    impactEffect: 'mint-pulse',
+  });
 
   const now = Date.now();
   const endsAt = now + game.sideEffectDurationMs;
@@ -936,6 +1124,19 @@ export function slapSideEffect(game, slapperPlayerId, cardId) {
   };
   drugPlayer.disorders.push(newDisorderSlot);
 
+  recordCardFlight(game, {
+    actionType: 'SLAP_SIDE_EFFECT',
+    fromAnchorType: 'hand',
+    fromPlayerId: slapper.playerId,
+    toAnchorType: 'disorder',
+    toPlayerId: drugPlayer.playerId,
+    toDisorderInstanceId: newDisorderSlot.instanceId,
+    count: 1,
+    publicCards: [disorderCard],
+    durationMs: 380,
+    impactEffect: 'crimson-slam',
+  });
+
   const slapEvt = recordShowcaseEvent(game, {
     type: 'SLAP_SIDE_EFFECT',
     actorId: slapper.playerId,
@@ -1067,9 +1268,39 @@ export function playTherapy(game, playerId, cardId, targetDisorderInstanceId) {
   if (removedDisorder.treatedBy) {
     game.discardPile.push(removedDisorder.treatedBy);
   }
-  game.discardPile.push(stripDisorderInstance(removedDisorder));
+  const cleanRemovedDisorder = stripDisorderInstance(removedDisorder);
+  game.discardPile.push(cleanRemovedDisorder);
 
   game.actionsLeft -= 1;
+
+  // จังหวะที่ 1: การ์ดจิตบำบัดพุ่งจากมือไปหาโรคพร้อมประกายสีทอง
+  recordCardFlight(game, {
+    actionType: 'PLAY_THERAPY',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'disorder',
+    toPlayerId: player.playerId,
+    toDisorderInstanceId: removedDisorder.instanceId,
+    count: 1,
+    publicCards: [therapyCard],
+    delayMs: 0,
+    durationMs: 380,
+    impactEffect: 'gold-sparkle',
+  });
+
+  // จังหวะที่ 2: การ์ดโรคใบนั้นลอยขึ้นแล้วหมุนปลิวไปลงกองทิ้ง
+  recordCardFlight(game, {
+    actionType: 'PLAY_THERAPY',
+    fromAnchorType: 'disorder',
+    fromPlayerId: player.playerId,
+    fromDisorderInstanceId: removedDisorder.instanceId,
+    toAnchorType: 'discard-pile',
+    count: 1,
+    publicCards: [cleanRemovedDisorder],
+    delayMs: 250,
+    durationMs: 500,
+    highArc: true,
+  });
 
   const therapyEvt = recordShowcaseEvent(game, {
     type: 'THERAPY',
@@ -1160,6 +1391,18 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
   game.discardPile.push(episodeCard);
   game.actionsLeft -= 1;
 
+  // การ์ดอาการกำเริบพุ่งจากมือผู้ฟาดไปยังเป้าหมาย/กองทิ้ง
+  recordCardFlight(game, {
+    actionType: 'PLAY_EPISODE_CAST',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'discard-pile',
+    count: 1,
+    publicCards: [episodeCard],
+    delayMs: 0,
+    durationMs: 360,
+  });
+
   const disorderLabel =
     DISORDERS_META[episodeCard.targetDisorder]?.name || episodeCard.name;
   const episodeHeadline = `${disorderLabel}กำเริบ!`;
@@ -1179,6 +1422,17 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       const consolationCard = drawOneCard(game);
       if (consolationCard) {
         targetPlayer.hand.push(consolationCard);
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'draw-pile',
+          toAnchorType: 'hand',
+          toPlayerId: targetPlayer.playerId,
+          count: 1,
+          ownerRevealCards: [consolationCard],
+          revealToPlayerId: targetPlayer.playerId,
+          delayMs: 180,
+          durationMs: 460,
+        });
         effectSummary = `${targetPlayer.name} ต้องข้ามเทิร์นหน้า แต่ได้จั่วไพ่ปลอบใจฟรี 1 ใบ!`;
         impactText = 'ข้ามเทิร์นหน้า! (ได้จั่วไพ่ปลอบใจฟรี 1 ใบ)';
       } else {
@@ -1204,10 +1458,25 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
     // 2. ติดพนันกำเริบ (คงเดิม): สุ่มทิ้งไพ่ในมือ 2 ใบ
     case 'discard_2_random': {
       const count = Math.min(2, targetPlayer.hand.length);
+      const droppedCards = [];
       for (let i = 0; i < count; i += 1) {
         const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
         const [dropped] = targetPlayer.hand.splice(randIdx, 1);
         game.discardPile.push(dropped);
+        droppedCards.push(dropped);
+      }
+      if (droppedCards.length > 0) {
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'discard-pile',
+          count: droppedCards.length,
+          publicCards: droppedCards,
+          delayMs: 170,
+          staggerMs: 95,
+          durationMs: 430,
+        });
       }
       effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งไพ่ ${count} ใบ!`;
       impactText =
@@ -1219,7 +1488,7 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
     case 'discard_up_to_2_drugs': {
       const hasAnyDrug = targetPlayer.hand.some((c) => c.type === CARD_TYPES.DRUG);
       if (hasAnyDrug) {
-        let droppedDrugs = 0;
+        const droppedDrugCards = [];
         for (let i = 0; i < 2; i += 1) {
           const drugIndices = targetPlayer.hand
             .map((c, idx) => (c.type === CARD_TYPES.DRUG ? idx : -1))
@@ -1228,14 +1497,37 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
           const pickIdx = drugIndices[Math.floor(Math.random() * drugIndices.length)];
           const [droppedDrug] = targetPlayer.hand.splice(pickIdx, 1);
           game.discardPile.push(droppedDrug);
-          droppedDrugs += 1;
+          droppedDrugCards.push(droppedDrug);
         }
-        effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งการ์ดยาในมือ ${droppedDrugs} ใบ!`;
-        impactText = `โดนสุ่มทิ้งการ์ดยาในมือ ${droppedDrugs} ใบ!`;
+        if (droppedDrugCards.length > 0) {
+          recordCardFlight(game, {
+            actionType: 'PLAY_EPISODE',
+            fromAnchorType: 'hand',
+            fromPlayerId: targetPlayer.playerId,
+            toAnchorType: 'discard-pile',
+            count: droppedDrugCards.length,
+            publicCards: droppedDrugCards,
+            delayMs: 170,
+            staggerMs: 95,
+            durationMs: 430,
+          });
+        }
+        effectSummary = `${targetPlayer.name} ถูกสุ่มทิ้งการ์ดยาในมือ ${droppedDrugCards.length} ใบ!`;
+        impactText = `โดนสุ่มทิ้งการ์ดยาในมือ ${droppedDrugCards.length} ใบ!`;
       } else if (targetPlayer.hand.length > 0) {
         const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
         const [droppedFallback] = targetPlayer.hand.splice(randIdx, 1);
         game.discardPile.push(droppedFallback);
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'discard-pile',
+          count: 1,
+          publicCards: [droppedFallback],
+          delayMs: 170,
+          durationMs: 430,
+        });
         effectSummary = `${targetPlayer.name} ไม่มียาในมือ จึงถูกสุ่มทิ้งไพ่ 1 ใบแทน!`;
         impactText = 'ไม่มียาในมือ! โดนสุ่มทิ้งไพ่ 1 ใบแทน!';
       } else {
@@ -1245,12 +1537,22 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
-    // 4. หวาดระแวงกำเริบ (คงเดิม): สุ่มขโมยไพ่ในมือ 1 ใบ
+    // 4. หวาดระแวงกำเริบ (คงเดิม): ไพ่คว่ำ 1 ใบลอยจากมือคนโดนไปเข้ามือคนฟาด (ไม่เปิดหน้าไพ่กันโกง!)
     case 'steal_1_random': {
       if (targetPlayer.hand.length > 0) {
         const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
         const [stolen] = targetPlayer.hand.splice(randIdx, 1);
         player.hand.push(stolen);
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'hand',
+          toPlayerId: player.playerId,
+          count: 1,
+          delayMs: 180,
+          durationMs: 520,
+        });
         effectSummary = `ขโมยไพ่แบบสุ่ม 1 ใบจากมือ ${targetPlayer.name}!`;
         impactText = 'โดนสุ่มขโมยไพ่ในมือ 1 ใบ!';
       } else {
@@ -1260,7 +1562,7 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       break;
     }
 
-    // 5. คลุ้มคลั่งกำเริบ (Patch v2): บังคับทิ้งไพ่ทั้งมือ แล้วจั่วใหม่เท่าจำนวนเดิม
+    // 5. คลุ้มคลั่งกำเริบ (Patch v2): ฝูงไพ่ N ใบพุ่งรัวลงกองทิ้ง แล้วฝูงไพ่ใหม่ N ใบพุ่งรัวจากกองจั่วกลับเข้ามือ
     case 'redraw_hand': {
       const countToRedraw = targetPlayer.hand.length;
       if (countToRedraw === 0) {
@@ -1270,16 +1572,42 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         const dumpedHand = targetPlayer.hand.splice(0, countToRedraw);
         game.discardPile.push(...dumpedHand);
 
-        let drawnCount = 0;
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'discard-pile',
+          count: dumpedHand.length,
+          publicCards: dumpedHand,
+          delayMs: 160,
+          staggerMs: 55,
+          durationMs: 390,
+        });
+
+        const redrawnCards = [];
         for (let i = 0; i < countToRedraw; i += 1) {
           const drawn = drawOneCard(game);
           if (drawn) {
             targetPlayer.hand.push(drawn);
-            drawnCount += 1;
+            redrawnCards.push(drawn);
           }
         }
-        effectSummary = `${targetPlayer.name} ถูกบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${drawnCount} ใบ!`;
-        impactText = `แผนพัง! โดนบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${drawnCount} ใบ!`;
+        if (redrawnCards.length > 0) {
+          recordCardFlight(game, {
+            actionType: 'PLAY_EPISODE',
+            fromAnchorType: 'draw-pile',
+            toAnchorType: 'hand',
+            toPlayerId: targetPlayer.playerId,
+            count: redrawnCards.length,
+            ownerRevealCards: redrawnCards,
+            revealToPlayerId: targetPlayer.playerId,
+            delayMs: 360 + dumpedHand.length * 42,
+            staggerMs: 55,
+            durationMs: 420,
+          });
+        }
+        effectSummary = `${targetPlayer.name} ถูกบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${redrawnCards.length} ใบ!`;
+        impactText = `แผนพัง! โดนบังคับทิ้งไพ่ทั้งมือแล้วจั่วใหม่ ${redrawnCards.length} ใบ!`;
       }
       break;
     }
@@ -1292,6 +1620,16 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
         const [dropped] = targetPlayer.hand.splice(randIdx, 1);
         game.discardPile.push(dropped);
         droppedCount = 1;
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'discard-pile',
+          count: 1,
+          publicCards: [dropped],
+          delayMs: 170,
+          durationMs: 430,
+        });
       }
       if (!targetPlayer.statusEffects.includes(STATUS_EFFECTS.NO_DRUG_NEXT)) {
         targetPlayer.statusEffects.push(STATUS_EFFECTS.NO_DRUG_NEXT);
@@ -1312,14 +1650,39 @@ export function playEpisode(game, playerId, cardId, targetPlayerId) {
       if (therapyIdx !== -1) {
         const [droppedTherapy] = targetPlayer.hand.splice(therapyIdx, 1);
         game.discardPile.push(droppedTherapy);
+        recordCardFlight(game, {
+          actionType: 'PLAY_EPISODE',
+          fromAnchorType: 'hand',
+          fromPlayerId: targetPlayer.playerId,
+          toAnchorType: 'discard-pile',
+          count: 1,
+          publicCards: [droppedTherapy],
+          delayMs: 170,
+          durationMs: 430,
+        });
         effectSummary = `${targetPlayer.name} ถูกบังคับทิ้งการ์ดจิตบำบัด 1 ใบ!`;
         impactText = 'เสียการ์ดจิตบำบัดในมือ 1 ใบ!';
       } else {
         const count = Math.min(2, targetPlayer.hand.length);
+        const droppedCards = [];
         for (let i = 0; i < count; i += 1) {
           const randIdx = Math.floor(Math.random() * targetPlayer.hand.length);
           const [dropped] = targetPlayer.hand.splice(randIdx, 1);
           game.discardPile.push(dropped);
+          droppedCards.push(dropped);
+        }
+        if (droppedCards.length > 0) {
+          recordCardFlight(game, {
+            actionType: 'PLAY_EPISODE',
+            fromAnchorType: 'hand',
+            fromPlayerId: targetPlayer.playerId,
+            toAnchorType: 'discard-pile',
+            count: droppedCards.length,
+            publicCards: droppedCards,
+            delayMs: 170,
+            staggerMs: 95,
+            durationMs: 430,
+          });
         }
         effectSummary =
           count > 0
@@ -1431,6 +1794,33 @@ export function playRelapse(game, playerId, cardId, targetPlayerId, targetDisord
   game.discardPile.push(relapseCard);
   game.discardPile.push(removedDrug);
   game.actionsLeft -= 1;
+
+  recordCardFlight(game, {
+    actionType: 'PLAY_RELAPSE_CAST',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'disorder',
+    toPlayerId: targetPlayer.playerId,
+    toDisorderInstanceId: targetDisorder.instanceId,
+    count: 1,
+    publicCards: [relapseCard],
+    delayMs: 0,
+    durationMs: 360,
+  });
+
+  // การ์ดยาเด้งลอยโค้งสูงออกจากโรคเป้าหมายแล้วหมุนตกลงกองทิ้ง
+  recordCardFlight(game, {
+    actionType: 'PLAY_RELAPSE',
+    fromAnchorType: 'disorder',
+    fromPlayerId: targetPlayer.playerId,
+    fromDisorderInstanceId: targetDisorder.instanceId,
+    toAnchorType: 'discard-pile',
+    count: 1,
+    publicCards: [removedDrug],
+    delayMs: 170,
+    durationMs: 530,
+    highArc: true,
+  });
 
   const relapseEvt = recordShowcaseEvent(game, {
     type: 'RELAPSE',
@@ -1596,6 +1986,48 @@ export function playMisdiagnosis(
   targetPlayer.disorders[theirIdx] = myDisorder;
   game.actionsLeft -= 1;
 
+  recordCardFlight(game, {
+    actionType: 'PLAY_MISDIAGNOSIS_CAST',
+    fromAnchorType: 'hand',
+    fromPlayerId: player.playerId,
+    toAnchorType: 'discard-pile',
+    count: 1,
+    publicCards: [misdiagnosisCard],
+    delayMs: 0,
+    durationMs: 350,
+  });
+
+  // การ์ดโรค 2 ใบลอยขึ้นแล้วบินโค้งสวนทางกันพร้อมกัน (คนละฝั่งโค้งเป็นรูปตัว X)
+  recordCardFlight(game, {
+    actionType: 'PLAY_MISDIAGNOSIS',
+    fromAnchorType: 'disorder',
+    fromPlayerId: player.playerId,
+    fromDisorderInstanceId: myDisorder.instanceId,
+    toAnchorType: 'disorder',
+    toPlayerId: targetPlayer.playerId,
+    toDisorderInstanceId: myDisorder.instanceId,
+    count: 1,
+    publicCards: [myDisorder],
+    delayMs: 90,
+    durationMs: 580,
+    arcSign: 1,
+  });
+
+  recordCardFlight(game, {
+    actionType: 'PLAY_MISDIAGNOSIS',
+    fromAnchorType: 'disorder',
+    fromPlayerId: targetPlayer.playerId,
+    fromDisorderInstanceId: theirDisorder.instanceId,
+    toAnchorType: 'disorder',
+    toPlayerId: player.playerId,
+    toDisorderInstanceId: theirDisorder.instanceId,
+    count: 1,
+    publicCards: [theirDisorder],
+    delayMs: 90,
+    durationMs: 580,
+    arcSign: -1,
+  });
+
   const misEvt = recordShowcaseEvent(game, {
     type: 'MISDIAGNOSIS',
     actorId: player.playerId,
@@ -1669,11 +2101,26 @@ export function discardExcessCards(game, playerId, cardIdsInput) {
   }
 
   const discardedNames = [];
+  const discardedCardObjs = [];
   for (const id of uniqueIds) {
     const idx = player.hand.findIndex((c) => c.id === id);
     const [removed] = player.hand.splice(idx, 1);
     game.discardPile.push(removed);
     discardedNames.push(removed.name);
+    discardedCardObjs.push(removed);
+  }
+
+  if (discardedCardObjs.length > 0) {
+    recordCardFlight(game, {
+      actionType: 'DISCARD_EXCESS',
+      fromAnchorType: 'hand',
+      fromPlayerId: player.playerId,
+      toAnchorType: 'discard-pile',
+      count: discardedCardObjs.length,
+      publicCards: discardedCardObjs,
+      staggerMs: 90,
+      durationMs: 420,
+    });
   }
 
   addActionLog(
@@ -1979,6 +2426,9 @@ export function getPlayerView(game, viewerPlayerId, roomMeta = null) {
       ...ev,
       card: ev.card ? { ...ev.card } : null,
     })),
+    flightEvents: Array.isArray(game.flightEvents)
+      ? game.flightEvents.map((flt) => serializeFlightForViewer(flt, viewerPlayerId))
+      : [],
     actionLog: [...game.actionLog],
     eventHistory: Array.isArray(game.eventHistory)
       ? game.eventHistory.map((item) => ({ ...item }))

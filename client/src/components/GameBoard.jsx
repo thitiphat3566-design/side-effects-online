@@ -12,6 +12,7 @@ import DiscardAndDrawModal from './board/DiscardAndDrawModal';
 import GameOverModal from './board/GameOverModal';
 import ReactionSystem, { SlySmirkIcon } from './board/ReactionSystem';
 import EffectShowcaseOverlay from './board/EffectShowcaseOverlay';
+import FlyingCardLayer from './board/FlyingCardLayer';
 import { evaluateCardPlayability, STATUS_EFFECT_META } from '../utils/gameHelpers';
 import {
   REACTION_COOLDOWN_MS,
@@ -551,6 +552,7 @@ export default function GameBoard({
 
             <div
               data-reaction-anchor={myPlayerId}
+              data-anim-anchor="my-disorders"
               className="flex-1 min-w-0 min-h-0 h-full rounded-2xl h-tall:rounded-3xl bg-[#1A1E38]/90 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] px-2.5 sm:px-3 h-tall:px-4 py-1 sm:py-1.5 h-tall:py-2.5 flex flex-col justify-between relative overflow-hidden"
             >
               {/* ข้อความลอย "+1 โรคใหม่!" */}
@@ -622,6 +624,7 @@ export default function GameBoard({
                       return (
                         <motion.div
                           key={disorder.instanceId}
+                          data-anim-anchor={`disorder-${disorder.instanceId}`}
                           layout
                           initial={
                             isNewlySlammed
@@ -663,7 +666,10 @@ export default function GameBoard({
              ============================================================ */}
           <div className="min-h-0 min-w-0 w-full grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 sm:gap-2.5 h-tall:gap-3.5 items-stretch">
             {/* คอลัมน์ซ้าย: ไพ่ในมือ */}
-            <div className="min-w-0 min-h-0 h-full rounded-2xl h-tall:rounded-3xl bg-[#1A1E38]/85 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] px-2.5 sm:px-3 h-tall:px-4 py-1 h-tall:py-2 flex flex-col justify-between overflow-hidden">
+            <div
+              data-anim-anchor="my-hand"
+              className="min-w-0 min-h-0 h-full rounded-2xl h-tall:rounded-3xl bg-[#1A1E38]/85 border-2 border-[#0B0D1A] shadow-[0_4px_0_#0B0D1A] px-2.5 sm:px-3 h-tall:px-4 py-1 h-tall:py-2 flex flex-col justify-between overflow-hidden"
+            >
               <div className="flex items-center justify-between gap-2 shrink-0 min-w-0">
                 <span className="text-[10px] sm:text-[10.5px] h-tall:text-xs font-extrabold text-[#A5AED6] truncate">
                   ไพ่ในมือ ({myHand.length}/{maxHandSize})
@@ -829,7 +835,14 @@ export default function GameBoard({
         </div>
       </motion.div>
 
-      {/* ระบบคิว Cut-in แนวนอน (4.0s / 3.0s) พร้อม Tap to Dismiss และพักอัตโนมัติช่วง SIDE_EFFECT_WINDOW */}
+      {/* เลเยอร์การ์ดบินข้ามกระดาน 60fps (z-index: 35 อยู่เหนือกระดาน แต่อยู่ใต้ Modal z-40 และ Cut-in z-50) */}
+      <FlyingCardLayer
+        boardRef={boardContainerRef}
+        game={game}
+        myPlayerId={myPlayerId}
+      />
+
+      {/* ระบบคิว Cut-in แนวนอน พร้อมปุ่มรับทราบและพักอัตโนมัติช่วง SIDE_EFFECT_WINDOW */}
       <EffectShowcaseOverlay
         event={currentShowcaseEvent}
         queueLength={eventQueue.length}

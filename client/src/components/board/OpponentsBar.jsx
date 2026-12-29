@@ -55,6 +55,7 @@ export default function OpponentsBar({
               <button
                 key={opp.playerId}
                 data-reaction-anchor={opp.playerId}
+                data-anim-anchor={`opponent-${opp.playerId}`}
                 type="button"
                 onClick={() => setInspectedOpponentId(opp.playerId)}
                 className={`relative h-full min-h-0 shrink-0 min-w-[160px] sm:min-w-[180px] h-tall:min-w-[238px] max-w-[225px] h-tall:max-w-[295px] rounded-2xl h-tall:rounded-3xl px-2 sm:px-2.5 h-tall:px-3.5 py-1 h-tall:py-2 text-left border-2 border-[#0B0D1A] shadow-[0_3px_0_#0B0D1A] active:translate-y-0.5 active:shadow-none flex flex-col justify-between gap-0.5 transition-all ${

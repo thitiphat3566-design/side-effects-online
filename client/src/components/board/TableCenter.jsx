@@ -335,6 +335,7 @@ export default function TableCenter({
           <div className="flex items-center gap-1.5 sm:gap-2 h-tall:gap-3">
             <button
               type="button"
+              data-anim-anchor="draw-pile"
               onClick={() => {
                 if (canTapDraw) onDrawCard();
               }}
@@ -371,7 +372,10 @@ export default function TableCenter({
 
           {/* กองทิ้ง */}
           <div className="flex items-center gap-1.5 sm:gap-2 h-tall:gap-3">
-            <div className="relative fluid-card-deck flex items-center justify-center shrink-0">
+            <div
+              data-anim-anchor="discard-pile"
+              className="relative fluid-card-deck flex items-center justify-center shrink-0"
+            >
               <div className="absolute inset-0 rounded-xl h-tall:rounded-2xl border-2 border-dashed border-[#3B4275] bg-[#131629]/55 flex items-center justify-center">
                 {!game.topDiscard && (
                   <span className="text-[8px] h-tall:text-xs font-extrabold text-[#A5AED6]/55">

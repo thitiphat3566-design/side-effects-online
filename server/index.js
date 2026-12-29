@@ -140,14 +140,32 @@ function broadcastRoomAndGameState(room) {
   });
 
   if (room.game) {
+    const prevBroadcastFlightSeq = room.game.lastBroadcastFlightSeq || 0;
+    const currentFlightSeq = room.game.flightSeq || 0;
+
     for (const player of room.players) {
       if (player.connected && player.socketId) {
         const personalView = getPlayerView(room.game, player.playerId, room);
         io.to(player.socketId).emit('game:state', {
           game: personalView,
         });
+
+        // ส่ง event "cardFlight" แยกเฉพาะมุมมองของผู้เล่นแต่ละคนแบบเรียลไทม์ (ป้องกันไพ่ลับรั่วไหล 100%)
+        if (currentFlightSeq > prevBroadcastFlightSeq && Array.isArray(personalView.flightEvents)) {
+          const freshFlights = personalView.flightEvents.filter(
+            (flt) => (flt.seq || 0) > prevBroadcastFlightSeq
+          );
+          if (freshFlights.length > 0) {
+            io.to(player.socketId).emit('cardFlight', {
+              startedAt: room.game.startedAt,
+              flights: freshFlights,
+            });
+          }
+        }
       }
     }
+
+    room.game.lastBroadcastFlightSeq = currentFlightSeq;
   }
 }
 

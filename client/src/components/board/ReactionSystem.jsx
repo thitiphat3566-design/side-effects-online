@@ -281,11 +281,11 @@ export default function ReactionSystem({
       {isTrayOpen && (
         <div
           onClick={() => onToggleTray(false)}
-          className="fixed inset-0 z-[34] bg-transparent"
+          className="fixed inset-0 z-[37] bg-transparent"
         />
       )}
 
-      {/* ถาดสติกเกอร์ Popover 8 ปุ่ม เด้งเหนือมุมขวาล่าง (z-[35]) */}
+      {/* ถาดสติกเกอร์ Popover 8 ปุ่ม เด้งเหนือมุมขวาล่าง (z-[38]) */}
       <AnimatePresence>
         {isTrayOpen && (
           <motion.div
@@ -297,7 +297,7 @@ export default function ReactionSystem({
               right: 'max(0.75rem, env(safe-area-inset-right))',
               bottom: 'max(4.75rem, calc(env(safe-area-inset-bottom) + 4.25rem))',
             }}
-            className="fixed z-[35] w-full max-w-[min(92dvw,365px)] h-tall:max-w-[min(92dvw,440px)] max-h-[85dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] p-3 shadow-[0_7px_0_#0B0D1A]"
+            className="fixed z-[38] w-full max-w-[min(92dvw,365px)] h-tall:max-w-[min(92dvw,440px)] max-h-[85dvh] overflow-y-auto thin-scroll rounded-3xl bg-[#1E223D] border-[3px] border-[#0B0D1A] p-3 shadow-[0_7px_0_#0B0D1A]"
           >
             <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b-2 border-[#0B0D1A]">
               <span className="text-xs font-extrabold text-[#FFB703]">
